@@ -1,0 +1,610 @@
+/*
+ * 입체 운동장·체육관 탐험 화면의 데이터
+ * - 장면 두 개(운동장 field, 체육관 gym)와 그 사이 문
+ * - 스테이지마다 만나는 친구·선생님(NPC)과 대사
+ * 좌표 단위는 3D 공간의 1m 정도. x는 오른쪽, z는 화면 앞쪽(카메라 쪽)
+ */
+
+export type SceneId = 'field' | 'gym';
+export type Expression = 'neutral' | 'happy' | 'angry' | 'worried' | 'calm';
+export type Pose = 'stand' | 'sit';
+export type HairStyle = 'short' | 'spiky' | 'side' | 'buzz' | 'cap';
+
+export interface Look {
+  suit: string; // 트레이닝복 색
+  skin: string;
+  hair: string;
+  hairStyle: HairStyle;
+  teacher?: boolean;
+  prop?: 'ball' | 'towel' | 'paddle' | 'whistle';
+}
+
+export interface Speaker {
+  name: string;
+  tag: string; // 대화창 이름표 색
+  look?: Look;
+}
+
+// 학생이 고르는 체육복 색(참고 그림: 파랑·남색·초록·자주·회색 트레이닝복)
+export const SUIT_COLORS: { id: string; name: string; color: string }[] = [
+  { id: 'navy', name: '남색', color: '#1F2B5E' },
+  { id: 'blue', name: '파랑', color: '#2C5BD0' },
+  { id: 'green', name: '초록', color: '#1E8A4E' },
+  { id: 'maroon', name: '자주', color: '#8C2D59' },
+  { id: 'grey', name: '회색', color: '#7A8394' }
+];
+
+export const PLAYER_LOOK = (suit: string): Look => ({ suit, skin: '#FFD9BC', hair: '#15151B', hairStyle: 'spiky' });
+
+export const SPEAKERS: Record<string, Speaker> = {
+  coach: {
+    name: '체육 선생님',
+    tag: '#F59E0B',
+    look: { suit: '#2A2F38', skin: '#F4CCA6', hair: '#1F2937', hairStyle: 'cap', teacher: true, prop: 'whistle' }
+  },
+  doyun: {
+    name: '도윤',
+    tag: '#BE185D',
+    look: { suit: '#8C2D59', skin: '#FFDAB9', hair: '#2A211C', hairStyle: 'side', prop: 'towel' }
+  },
+  siwoo: {
+    name: '시우',
+    tag: '#4F46E5',
+    look: { suit: '#2C5BD0', skin: '#F8D2AE', hair: '#141416', hairStyle: 'short', prop: 'ball' }
+  },
+  junseo: {
+    name: '준서',
+    tag: '#15803D',
+    look: { suit: '#1E8A4E', skin: '#FFDCC0', hair: '#18181B', hairStyle: 'spiky' }
+  },
+  taemin: {
+    name: '태민',
+    tag: '#475569',
+    look: { suit: '#7A8394', skin: '#F9D4B2', hair: '#2B2420', hairStyle: 'buzz' }
+  },
+  gunwoo: {
+    name: '건우',
+    tag: '#0F766E',
+    look: { suit: '#1F2B5E', skin: '#F3C9A3', hair: '#111114', hairStyle: 'short', prop: 'ball' }
+  },
+  yuchan: {
+    name: '유찬',
+    tag: '#7C3AED',
+    look: { suit: '#5B3E96', skin: '#FFD7B5', hair: '#292524', hairStyle: 'side', prop: 'paddle' }
+  },
+  sign: { name: '안내판', tag: '#64748B' },
+  me: { name: '나', tag: '#10B981' }
+};
+
+/* ---------- 장면 배치 ---------- */
+
+export interface Box {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+export interface Circle {
+  x: number;
+  z: number;
+  r: number;
+}
+
+export interface SceneLayout {
+  id: SceneId;
+  title: string;
+  bounds: Box;
+  boxes: Box[];
+  circles: Circle[];
+  spawn: [number, number];
+  door: { x: number; z: number; r: number; label: string; to: SceneId; arrive: [number, number] };
+  // 체육관 무대처럼 올라설 수 있는 곳
+  raised?: { box: Box; height: number }[];
+}
+
+// 운동장 나무 위치(충돌 판정도 같이 씀). 영천중학교 항공사진처럼 도로 쪽(앞)과 오른쪽에 나무 줄
+export const FIELD_TREES: { x: number; z: number; s: number; kind: 'round' | 'pine' | 'autumn' | 'yellow' }[] = [
+  { x: -19.0, z: -4.8, s: 1.15, kind: 'pine' },
+  { x: -18.8, z: 10.8, s: 1.0, kind: 'round' },
+  { x: -13.6, z: 12.4, s: 0.9, kind: 'autumn' },
+  { x: -4.6, z: 12.3, s: 1.0, kind: 'round' },
+  { x: 0.4, z: 12.5, s: 0.85, kind: 'autumn' },
+  { x: 5.4, z: 12.3, s: 1.05, kind: 'round' },
+  { x: 9.8, z: 12.5, s: 0.8, kind: 'yellow' },
+  { x: 19.0, z: 6.2, s: 0.95, kind: 'round' },
+  { x: 19.1, z: 1.0, s: 0.85, kind: 'autumn' },
+  { x: 19.0, z: -4.2, s: 0.9, kind: 'round' },
+  { x: -8.4, z: -8.2, s: 0.75, kind: 'pine' },
+  { x: 19.0, z: -8.6, s: 0.8, kind: 'yellow' }
+];
+
+export const FIELD: SceneLayout = {
+  id: 'field',
+  title: '어울림 운동장',
+  bounds: { minX: -19.3, maxX: 19.3, minZ: -13.2, maxZ: 12.9 },
+  boxes: [
+    { minX: -8.2, maxX: 19.6, minZ: -14, maxZ: -10.4 }, // 본관
+    { minX: -19.6, maxX: -9.3, minZ: -14, maxZ: -6.35 }, // 체육관 건물
+    { minX: -7.2, maxX: 18.2, minZ: -10.4, maxZ: -8.05 }, // 차양 스탠드
+    { minX: -8.6, maxX: -7.5, minZ: -0.5, maxZ: 2.1 }, // 왼쪽 골대
+    { minX: 14.5, maxX: 15.6, minZ: -0.5, maxZ: 2.1 }, // 오른쪽 골대
+    { minX: 16.4, maxX: 18.9, minZ: 9.4, maxZ: 11.7 }, // 배움터 지킴이실
+    { minX: -11.0, maxX: -7.6, minZ: 9.0, maxZ: 13 } // 수석 전시대
+  ],
+  circles: [
+    ...FIELD_TREES.map((t) => ({ x: t.x, z: t.z, r: 0.55 * t.s + 0.1 })),
+    { x: -15.25, z: -3.3, r: 0.45 }, // 농구대
+    { x: -15.25, z: 7.9, r: 0.45 },
+    { x: 12.4, z: 12.9, r: 0.6 }, // 정문 기둥
+    { x: 15.8, z: 12.9, r: 0.6 }
+  ],
+  spawn: [12.2, 10.0],
+  door: { x: -12.2, z: -5.95, r: 0.85, label: '체육관', to: 'gym', arrive: [-11.4, 7] }
+};
+
+export const GYM: SceneLayout = {
+  id: 'gym',
+  title: '실내 체육관',
+  bounds: { minX: -13.3, maxX: 13.3, minZ: -8.55, maxZ: 8.7 },
+  boxes: [
+    { minX: 6.0, maxX: 8.0, minZ: 3.6, maxZ: 4.8 }, // 탁구대 1
+    { minX: 9.6, maxX: 11.6, minZ: 3.6, maxZ: 4.8 }, // 탁구대 2
+    { minX: 11.6, maxX: 13.4, minZ: 6.6, maxZ: 8.4 }, // 공 바구니
+    { minX: -13.4, maxX: -12.2, minZ: -8.6, maxZ: -6.6 } // 매트 더미
+  ],
+  circles: [
+    { x: -12.85, z: 1.6, r: 0.8 }, // 왼쪽 농구대
+    { x: 12.85, z: 1.6, r: 0.8 }, // 오른쪽 농구대
+    { x: 13.4, z: -6, r: 0.3 }, // 관람석 기둥
+    { x: 13.4, z: -1, r: 0.3 },
+    { x: 13.4, z: 4, r: 0.3 }
+  ],
+  spawn: [-11.4, 7],
+  door: { x: -12.95, z: 7, r: 0.8, label: '운동장', to: 'field', arrive: [-12.2, -4.5] },
+  raised: [
+    { box: { minX: -7, maxX: 7, minZ: -8.6, maxZ: -5.6 }, height: 1.1 },
+    { box: { minX: -10.06, maxX: -5.54, minZ: 2.24, maxZ: 6.36 }, height: 0.12 }
+  ]
+};
+
+export const SCENES: Record<SceneId, SceneLayout> = { field: FIELD, gym: GYM };
+
+/* ---------- 스테이지 스테이션 ---------- */
+
+export interface NpcPlacement {
+  id: string; // SPEAKERS 키
+  scene: SceneId;
+  x: number;
+  z: number;
+  facing: number; // y축 회전(라디안), 0이면 카메라 쪽(+z)을 봄
+  pose?: Pose | 'bench';
+}
+
+export interface Station {
+  stage: number; // 0~4 (App의 STAGE_ORDER 인덱스)
+  title: string;
+  place: string; // 다음 할 일 안내에 쓰는 장소 이름
+  scene: SceneId;
+  x: number;
+  z: number;
+  npcs: string[];
+  badge: string;
+  skill: string;
+  todo: string;
+}
+
+export const STATIONS: Station[] = [
+  {
+    stage: 0,
+    title: '마음 체크인',
+    place: '정문 앞',
+    scene: 'field',
+    x: 9.4,
+    z: 7.4,
+    npcs: ['coach'],
+    badge: '마음 체크 배지',
+    skill: '자기존중감',
+    todo: '정문 앞 체육 선생님과 인사하기'
+  },
+  {
+    stage: 1,
+    title: '6초 쿨다운 존',
+    place: '체육관 매트',
+    scene: 'gym',
+    x: -7.6,
+    z: 4.3,
+    npcs: ['doyun'],
+    badge: '쿨다운 배지',
+    skill: '감정조절',
+    todo: '체육관 매트의 도윤이와 숨 고르기'
+  },
+  {
+    stage: 2,
+    title: '갈등 해결 경기장',
+    place: '운동장 가운데',
+    scene: 'field',
+    x: 3.5,
+    z: 0.8,
+    npcs: ['siwoo', 'junseo'],
+    badge: '갈등 해결 배지',
+    skill: '공감·갈등해결',
+    todo: '운동장 가운데 시우·준서 화해 돕기'
+  },
+  {
+    stage: 3,
+    title: '존중 카드 공방',
+    place: '차양 스탠드',
+    scene: 'field',
+    x: 6,
+    z: -8.25,
+    npcs: ['taemin'],
+    badge: '존중 대화 배지',
+    skill: '의사소통',
+    todo: '스탠드에 앉은 태민이 고민 들어 주기'
+  },
+  {
+    stage: 4,
+    title: '어울림 시상대',
+    place: '체육관 무대',
+    scene: 'gym',
+    x: 0,
+    z: -6.3,
+    npcs: ['coach'],
+    badge: '',
+    skill: '',
+    todo: '체육관 무대 시상식에 가기'
+  }
+];
+
+// 지금 진행 단계(current)에 따라 NPC가 서 있는 곳
+export const npcPlacements = (current: number): NpcPlacement[] => {
+  const final = current >= 4;
+  const list: NpcPlacement[] = [
+    final
+      ? { id: 'coach', scene: 'gym', x: 1.7, z: -6.7, facing: 0 }
+      : { id: 'coach', scene: 'field', x: 9.4, z: 7.4, facing: 0.7 },
+    final
+      ? { id: 'doyun', scene: 'gym', x: -3.4, z: -2.9, facing: 0.5 }
+      : { id: 'doyun', scene: 'gym', x: -7.6, z: 4.3, facing: 0.2, pose: 'sit' },
+    final
+      ? { id: 'siwoo', scene: 'gym', x: -1.3, z: -2.4, facing: 0.2 }
+      : { id: 'siwoo', scene: 'field', x: 2.3, z: 0.8, facing: Math.PI / 2 },
+    final
+      ? { id: 'junseo', scene: 'gym', x: 1.3, z: -2.4, facing: -0.2 }
+      : { id: 'junseo', scene: 'field', x: 4.7, z: 0.8, facing: -Math.PI / 2 },
+    final
+      ? { id: 'taemin', scene: 'gym', x: 3.4, z: -2.9, facing: -0.5 }
+      : { id: 'taemin', scene: 'field', x: 6, z: -8.25, facing: 0, pose: 'bench' },
+    { id: 'gunwoo', scene: 'field', x: -14.4, z: 3.2, facing: 0.5 },
+    { id: 'yuchan', scene: 'gym', x: 8.8, z: 6.3, facing: Math.PI }
+  ];
+  return list;
+};
+
+/* ---------- 대사 ---------- */
+
+export type DialogueAction =
+  | { type: 'next'; to?: string }
+  | { type: 'close' }
+  | { type: 'enter'; stage: number }
+  | { type: 'breathe' }
+  | { type: 'guide' }; // 다음 목적지로 자동으로 걸어가기
+
+export interface DialogueChoice {
+  label: string;
+  action: DialogueAction;
+}
+
+export interface DialogueLine {
+  id?: string;
+  speaker: string; // SPEAKERS 키
+  text: string; // [[강조]] 표시 가능
+  expr?: Expression;
+  choices?: DialogueChoice[];
+  then?: DialogueAction; // 선택지가 없을 때 다음 동작(기본: 다음 줄)
+}
+
+export type StationState = 'locked' | 'current' | 'cleared';
+
+interface DialogueContext {
+  name: string;
+  current: number; // 지금 열려 있는 가장 높은 스테이지
+  badges: number;
+  breathDone: boolean;
+}
+
+const close: DialogueAction = { type: 'close' };
+const enter = (stage: number): DialogueAction => ({ type: 'enter', stage });
+const goto = (to: string): DialogueAction => ({ type: 'next', to });
+
+export const TUTORIAL = (ctx: DialogueContext): DialogueLine[] => [
+  { speaker: 'coach', expr: 'happy', text: `${ctx.name}, [[어울림 운동장]]에 온 걸 환영해! 마음 체크인도 잘했어.` },
+  {
+    speaker: 'coach',
+    expr: 'happy',
+    text: '가고 싶은 곳을 [[톡 누르면]] 그쪽으로 걸어가. 머리 위에 [[느낌표(!)]]가 뜬 친구가 지금 도움이 필요한 친구야.'
+  },
+  {
+    speaker: 'coach',
+    expr: 'neutral',
+    text: '오늘 목표는 친구들의 고민을 함께 풀고 [[배지 4개]]를 모으는 거야. 다 모으면 체육관 무대에서 시상식이 열려!'
+  },
+  {
+    speaker: 'coach',
+    expr: 'worried',
+    text: '첫 번째 친구 도윤이는 [[체육관 매트]]에 앉아 있어. 피구를 하다가 잔뜩 화가 났대. 가 볼래?',
+    choices: [
+      { label: '네, 가 볼게요!', action: { type: 'guide' } },
+      { label: '운동장부터 둘러볼래요', action: close }
+    ]
+  }
+];
+
+const nextTodo = (current: number) => STATIONS[Math.min(current, 4)];
+
+export const stationDialogue = (stage: number, state: StationState, ctx: DialogueContext): DialogueLine[] => {
+  switch (stage) {
+    case 0: {
+      const t = nextTodo(ctx.current);
+      return [
+        {
+          speaker: 'coach',
+          expr: 'happy',
+          text: '마음 날씨는 하루에도 몇 번씩 바뀌어. 처음이랑 기분이 달라졌다면 [[다시 체크]]해도 괜찮아.',
+          choices: [
+            { label: '다음엔 어디로 가요?', action: goto('hint') },
+            { label: '마음 체크인 다시 하기', action: enter(0) },
+            { label: '괜찮아요!', action: close }
+          ]
+        },
+        {
+          id: 'hint',
+          speaker: 'coach',
+          expr: 'neutral',
+          text:
+            ctx.current >= 4
+              ? '배지 네 개를 다 모았구나! [[체육관 무대]]로 가 봐. 다들 기다리고 있어.'
+              : `[[${t.place}]]로 가 봐. ${t.todo.replace(/^.*?의 |^.*? /, '')}! 위쪽 [[바로 가기]]를 누르면 알아서 걸어가.`,
+          choices: [
+            { label: '바로 데려다주세요', action: { type: 'guide' } },
+            { label: '제가 걸어갈게요', action: close }
+          ]
+        }
+      ];
+    }
+    case 1: {
+      if (state === 'cleared') {
+        return [
+          {
+            speaker: 'doyun',
+            expr: 'happy',
+            text: '아까 진짜 고마웠어! 화날 땐 속으로 [[하나, 둘, 셋]] 세는 거 안 잊을게.',
+            choices: [
+              { label: '한 번 더 숨 고르기', action: { type: 'breathe' } },
+              { label: '쿨다운 존 다시 하기', action: enter(1) },
+              { label: '응, 또 보자!', action: close }
+            ]
+          }
+        ];
+      }
+      if (ctx.breathDone) {
+        return [
+          {
+            speaker: 'doyun',
+            expr: 'calm',
+            text: '아까 숨 고르기 덕분에 많이 나아졌어. 이제 [[감정에 이름 붙이기]]도 같이 해 볼래?',
+            choices: [
+              { label: '좋아, 쿨다운 존 입장!', action: enter(1) },
+              { label: '숨 한 번 더 고르기', action: { type: 'breathe' } },
+              { label: '조금 이따 할게', action: close }
+            ]
+          }
+        ];
+      }
+      return [
+        { speaker: 'doyun', expr: 'angry', text: '아, 진짜 짜증 나! 피구 하다가 [[나 때문에]] 우리 팀이 졌어.' },
+        {
+          speaker: 'doyun',
+          expr: 'angry',
+          text: '가슴이 막 뜨겁고, 아무한테나 소리 지를 것 같아.',
+          choices: [
+            { label: '같이 6초 숨 고르기 해 볼래?', action: goto('try') },
+            { label: '이따 다시 올게', action: close }
+          ]
+        },
+        { id: 'try', speaker: 'doyun', expr: 'worried', text: '숨 쉬는 걸로 화가 풀린다고? ...알았어, 한번 해 볼게.' },
+        {
+          speaker: 'doyun',
+          expr: 'worried',
+          text: '네가 먼저 해 봐. 내가 [[따라 할게]].',
+          then: { type: 'breathe' }
+        }
+      ];
+    }
+    case 2: {
+      if (state === 'locked') {
+        return [
+          { speaker: 'siwoo', expr: 'angry', text: '지금 우리 둘이 얘기 중이야. 좀 이따 와 줄래?' },
+          {
+            speaker: 'junseo',
+            expr: 'worried',
+            text: '(작은 목소리로) 먼저 [[체육관에 있는 도윤이]]부터 도와줘. 걔가 더 급해 보였어.',
+            then: close
+          }
+        ];
+      }
+      if (state === 'cleared') {
+        return [
+          { speaker: 'siwoo', expr: 'happy', text: '덕분에 다시 같은 팀이 됐어! 화났을 땐 먼저 [[상대 마음]]부터 읽어 보기!' },
+          {
+            speaker: 'junseo',
+            expr: 'happy',
+            text: '다음 경기엔 패스 많이 할게. 고마워!',
+            choices: [
+              { label: '갈등 해결 경기장 다시 하기', action: enter(2) },
+              { label: '응, 파이팅!', action: close }
+            ]
+          }
+        ];
+      }
+      return [
+        { speaker: 'siwoo', expr: 'angry', text: '야, 네가 패스만 했어도 [[이겼잖아]]!' },
+        {
+          speaker: 'junseo',
+          expr: 'angry',
+          text: '너도 아까 공 혼자 몰고 갔거든?',
+          choices: [
+            { label: '둘 다 잠깐! 무슨 일이야?', action: goto('stop') },
+            { label: '(못 본 척 지나간다)', action: goto('pass') }
+          ]
+        },
+        {
+          id: 'pass',
+          speaker: 'junseo',
+          expr: 'worried',
+          text: '...저기, 그냥 가지 말고 [[조금만 도와주면]] 안 될까?',
+          choices: [
+            { label: '알았어, 무슨 일인데?', action: goto('stop') },
+            { label: '미안, 이따 올게', action: close }
+          ]
+        },
+        { id: 'stop', speaker: 'siwoo', expr: 'worried', text: '...미안. 큰 소리 내서. 지고 나니까 너무 [[분해서]] 그랬어.' },
+        {
+          speaker: 'junseo',
+          expr: 'calm',
+          text: '경기하다 보면 이런 일 진짜 많잖아. 이럴 때 [[어떻게 말해야]] 안 싸우는지 같이 연습해 볼래?',
+          choices: [
+            { label: '좋아, 갈등 해결 경기장 입장!', action: enter(2) },
+            { label: '조금 이따 할게', action: close }
+          ]
+        }
+      ];
+    }
+    case 3: {
+      if (state === 'locked') {
+        return [
+          {
+            speaker: 'taemin',
+            expr: 'worried',
+            text: '나도 고민이 하나 있는데... 지금 돕고 있는 친구 일부터 끝내고 와 줄래? [[여기서 기다릴게]].',
+            then: close
+          }
+        ];
+      }
+      if (state === 'cleared') {
+        return [
+          {
+            speaker: 'taemin',
+            expr: 'happy',
+            text: '카드처럼 말했더니 친구가 바로 "미안, 몰랐어" 하더라. [[진짜 고마워]]!',
+            choices: [
+              { label: '존중 카드 공방 다시 하기', action: enter(3) },
+              { label: '잘됐다!', action: close }
+            ]
+          }
+        ];
+      }
+      return [
+        { speaker: 'taemin', expr: 'worried', text: '친구한테 [[서운한 게]] 있는데, 말하면 싸움 날까 봐 그냥 참고 있어.' },
+        {
+          speaker: 'taemin',
+          expr: 'worried',
+          text: '"너는 맨날 왜 그래?" 이렇게 말하면 분명 싸우겠지? 다른 방법 없을까?',
+          choices: [
+            { label: '나-전달법으로 말해 보자', action: goto('how') },
+            { label: '그냥 참는 게 낫지 않아?', action: goto('hold') }
+          ]
+        },
+        {
+          id: 'hold',
+          speaker: 'taemin',
+          expr: 'worried',
+          text: '계속 참았더니 그 친구랑 말하기도 싫어졌어. [[참기만 하는 것]]도 답은 아닌 것 같아.',
+          choices: [{ label: '그럼 나-전달법으로 말해 보자', action: goto('how') }]
+        },
+        {
+          id: 'how',
+          speaker: 'taemin',
+          expr: 'calm',
+          text: '[[있었던 일, 내 마음, 부탁]]을 차례로 말하면 된다고? 카드로 같이 맞춰 줘!',
+          choices: [
+            { label: '좋아, 존중 카드 공방 입장!', action: enter(3) },
+            { label: '조금 이따 할게', action: close }
+          ]
+        }
+      ];
+    }
+    default: {
+      if (state === 'locked') {
+        return [
+          {
+            speaker: 'sign',
+            text: `어울림 시상식 준비 중! [[배지 4개]]를 모으면 무대에 올라갈 수 있어요. (지금 ${ctx.badges}/4)`,
+            then: close
+          }
+        ];
+      }
+      return [
+        { speaker: 'coach', expr: 'happy', text: `${ctx.name}, 배지 네 개를 다 모았구나! 친구들이 모두 [[너를 기다리고]] 있었어.` },
+        {
+          speaker: 'coach',
+          expr: 'happy',
+          text: '오늘 너는 화난 친구와 [[숨을 골랐고]], 다투던 친구들의 [[마음을 읽었고]], 서운한 마음을 [[존중하는 말]]로 전하게 도왔어.'
+        },
+        {
+          speaker: 'coach',
+          expr: 'happy',
+          text: '이제 무대에 올라 너만의 [[어울림 약속]]을 남겨 볼까?',
+          choices: [
+            { label: '시상대에 올라가기', action: enter(4) },
+            { label: '조금 더 둘러볼게요', action: close }
+          ]
+        }
+      ];
+    }
+  }
+};
+
+// 스테이지와 상관없이 말을 걸 수 있는 친구, 시상식 날 모인 친구들의 대사
+export const extraDialogue = (id: string, current: number): DialogueLine[] => {
+  if (current >= 4 && ['doyun', 'siwoo', 'junseo', 'taemin'].includes(id)) {
+    const lines: Record<string, string> = {
+      doyun: '시상식 보러 왔지! 화날 때 숨 고르는 거, 나 이제 잘해.',
+      siwoo: '우리 둘이 같이 응원하러 왔어. 얼른 [[무대]]로 올라가!',
+      junseo: '오늘 도와줘서 고마웠어. 시상식 [[멋지게]] 해!',
+      taemin: '나-전달법 카드, 나 이제 혼자서도 할 수 있어. [[축하해]]!'
+    };
+    return [{ speaker: id, expr: 'happy', text: lines[id], then: close }];
+  }
+  if (id === 'gunwoo') {
+    return [
+      { speaker: 'gunwoo', expr: 'happy', text: '슛 연습 중! 들어가면 하이파이브, 안 들어가도 [[하이파이브]]. 그게 우리 규칙이야.' },
+      { speaker: 'gunwoo', expr: 'calm', text: '실수한 친구한테 "괜찮아, 다음에 넣자!" 한마디면 [[분위기가 확]] 살아.', then: close }
+    ];
+  }
+  if (id === 'yuchan') {
+    return [
+      { speaker: 'yuchan', expr: 'happy', text: '탁구는 혼자서는 못 해. 상대가 잘 받을 수 있게 쳐 주는 게 [[랠리]]의 비밀이야.' },
+      { speaker: 'yuchan', expr: 'calm', text: '대화도 랠리랑 비슷해. 상대 말을 [[잘 받아 줘야]] 오래 이어지거든!', then: close }
+    ];
+  }
+  return [];
+};
+
+export const AFTER_BREATH: DialogueLine[] = [
+  { speaker: 'doyun', expr: 'calm', text: '어? 진짜 좀 가라앉았다. 가슴이 아까보다 [[덜 뜨거워]].' },
+  { speaker: 'doyun', expr: 'calm', text: '생각해 보니까 화가 난 것보다... 내가 공을 놓쳐서 [[속상했던]] 거 같아.' },
+  {
+    speaker: 'doyun',
+    expr: 'happy',
+    text: '마음에 이름을 붙이니까 덜 답답하네. 너도 [[감정에 이름 붙이기]] 해 볼래?',
+    choices: [
+      { label: '좋아, 쿨다운 존 입장!', action: enter(1) },
+      { label: '조금 이따 할게', action: close }
+    ]
+  }
+];
+
+export const AFTER_BREATH_AGAIN: DialogueLine[] = [
+  { speaker: 'doyun', expr: 'happy', text: '역시 숨 고르기 최고야. 또 화나면 [[같이 하자]]!', then: close }
+];

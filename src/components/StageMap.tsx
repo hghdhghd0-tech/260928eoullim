@@ -48,6 +48,7 @@ interface StageMapProps {
   justClearedIndex: number | null;
   onEnterStage: (index: number) => void;
   onCelebrationDone: () => void;
+  onUse3D?: () => void;
 }
 
 export const StageMap: React.FC<StageMapProps> = ({
@@ -55,7 +56,8 @@ export const StageMap: React.FC<StageMapProps> = ({
   maxStageIndex,
   justClearedIndex,
   onEnterStage,
-  onCelebrationDone
+  onCelebrationDone,
+  onUse3D
 }) => {
   const current = Math.min(maxStageIndex, NODES.length - 1);
   const celebrating = justClearedIndex !== null && justClearedIndex < current;
@@ -538,6 +540,15 @@ export const StageMap: React.FC<StageMapProps> = ({
         <p className="text-xs text-slate-500 text-center">
           {isFinal ? '배지 네 개를 모두 모았어요. 시상대에서 나의 약속을 남겨 보세요.' : '반짝이는 스테이지를 눌러도 들어갈 수 있어요. 깬 스테이지는 다시 해 볼 수 있어요.'}
         </p>
+        {onUse3D && (
+          <button
+            type="button"
+            onClick={onUse3D}
+            className="h-11 px-5 rounded-2xl text-emerald-700 hover:bg-white font-bold text-sm"
+          >
+            입체 운동장으로 돌아가기
+          </button>
+        )}
       </div>
     </div>
   );
