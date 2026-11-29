@@ -624,7 +624,7 @@ export default function PlaygroundWorld({
       id: 'door',
       node: (
         <div className="px-3 py-1 rounded-full bg-slate-900/75 text-white text-xs font-black whitespace-nowrap shadow">
-          {scene === 'field' ? '🏀 체육관 들어가기' : '🌳 운동장으로 나가기'}
+          {scene === 'field' ? '🏀 탁마관 들어가기' : '🌳 운동장으로 나가기'}
         </div>
       )
     }
@@ -763,7 +763,7 @@ export default function PlaygroundWorld({
               <span className="text-[11px] font-black text-amber-300 shrink-0">{final ? 'FINAL' : `STAGE ${current + 1}`}</span>
               <span className="text-sm font-bold truncate">
                 {target.todo}
-                {!targetHere && <span className="text-white/60"> · {target.scene === 'gym' ? '체육관 안' : '운동장'}</span>}
+                {!targetHere && <span className="text-white/60"> · {target.scene === 'gym' ? '탁마관 안' : '운동장'}</span>}
               </span>
               <button
                 type="button"

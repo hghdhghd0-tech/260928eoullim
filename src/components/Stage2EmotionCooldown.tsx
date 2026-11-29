@@ -249,7 +249,7 @@ export const Stage2EmotionCooldown: React.FC<Stage2EmotionCooldownProps> = ({ pr
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
                     {preBreathed && breathePhase === 'idle'
-                      ? '체육관 매트에서 도윤이와 6초 호흡 2회를 마쳤어요!'
+                      ? '탁마관 매트에서 도윤이와 6초 호흡 2회를 마쳤어요!'
                       : '편도체 쿨다운 완료! 감정조절 역량이 올라갔어요'}
                   </span>
                 </div>

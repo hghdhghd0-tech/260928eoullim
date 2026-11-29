@@ -58,7 +58,18 @@ const drawFloor = (ctx: CanvasRenderingContext2D) => {
   ctx.stroke();
   ctx.beginPath();
   ctx.arc(X(0), Z(cz), 1.8 * PX, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(159,43,58,0.16)';
+  ctx.fill();
   ctx.stroke();
+  // 가운데 원 안 체육관 이름(코트 로고처럼)
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(159,43,58,0.78)';
+  ctx.font = `900 ${0.78 * PX}px ${FONT}`;
+  ctx.fillText('탁마관', X(0), Z(cz) - 0.12 * PX);
+  ctx.fillStyle = 'rgba(159,43,58,0.6)';
+  ctx.font = `800 ${0.3 * PX}px ${FONT}`;
+  ctx.fillText('영천중학교', X(0), Z(cz) + 0.62 * PX);
   [-1, 1].forEach((s) => {
     const edge = s * 12.6;
     const ft = s * 8.0;
@@ -80,11 +91,18 @@ const Walls: React.FC = () => {
   const banner = useCanvasTexture(1024, 112, (ctx) => {
     ctx.fillStyle = '#9F2B3A';
     ctx.fillRect(0, 0, 1024, 112);
-    ctx.fillStyle = '#FDE68A';
-    ctx.font = `900 70px ${FONT}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.fillRect(0, 8, 1024, 4);
+    ctx.fillRect(0, 100, 1024, 4);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('어울림 한마당', 512, 60);
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = `900 74px ${FONT}`;
+    ctx.fillText('탁 마 관', 512, 60);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `800 36px ${FONT}`;
+    ctx.fillText('영천중학교', 170, 60);
+    ctx.fillText('어울림 한마당', 854, 60);
   });
   const screen = useCanvasTexture(512, 300, (ctx) => {
     ctx.fillStyle = '#FFFFFF';

@@ -305,7 +305,7 @@ const GymBuilding: React.FC = () => {
     ctx.font = `900 78px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('체 육 관', 256, 68);
+    ctx.fillText('탁 마 관', 256, 68);
   });
   const roof = useMemo(() => {
     const s = new THREE.Shape();
