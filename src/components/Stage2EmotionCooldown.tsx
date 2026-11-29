@@ -4,6 +4,8 @@ import { ShieldAlert, Wind, ArrowRight, CheckCircle2, AlertTriangle, Lightbulb, 
 import confetti from 'canvas-confetti';
 
 interface Stage2EmotionCooldownProps {
+  // 입체 운동장 체육관 매트에서 도윤이와 6초 호흡 2회를 이미 마쳤으면 true
+  preBreathed?: boolean;
   onComplete: (scoreGain: number) => void;
   onOpenJournal?: () => void;
 }
@@ -41,12 +43,12 @@ const EMOTION_VOCAB_QUIZZES = [
   }
 ];
 
-export const Stage2EmotionCooldown: React.FC<Stage2EmotionCooldownProps> = ({ onComplete, onOpenJournal }) => {
+export const Stage2EmotionCooldown: React.FC<Stage2EmotionCooldownProps> = ({ preBreathed = false, onComplete, onOpenJournal }) => {
   // Breathing simulation state
   const [breathePhase, setBreathePhase] = useState<'idle' | 'inhale' | 'hold' | 'exhale'>('idle');
-  const [breatheCount, setBreatheCount] = useState<number>(0);
+  const [breatheCount, setBreatheCount] = useState<number>(preBreathed ? 2 : 0);
   const [seconds, setSeconds] = useState<number>(6);
-  const [breathingDone, setBreathingDone] = useState<boolean>(false);
+  const [breathingDone, setBreathingDone] = useState<boolean>(preBreathed);
 
   // Vocabulary Quiz state
   const [quizIndex, setQuizIndex] = useState<number>(0);
@@ -242,10 +244,23 @@ export const Stage2EmotionCooldown: React.FC<Stage2EmotionCooldownProps> = ({ on
                 {breathePhase === 'idle' ? '▶ 6초 호흡 훈련 시작하기' : '호흡 진행 중... 호흡에 집중하세요'}
               </button>
             ) : (
-              <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4" />
-                <span>편도체 쿨다운 완료! 감정조절 역량이 올라갔어요</span>
-              </div>
+              <>
+                <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>
+                    {preBreathed && breathePhase === 'idle'
+                      ? '체육관 매트에서 도윤이와 6초 호흡 2회를 마쳤어요!'
+                      : '편도체 쿨다운 완료! 감정조절 역량이 올라갔어요'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={startBreathing}
+                  className="w-full py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-600 font-bold text-xs ring-1 ring-slate-900/[0.06]"
+                >
+                  ↺ 한 번 더 연습하기
+                </button>
+              </>
             )}
             <p className="text-xs text-slate-500">
               실제 화날 때: 속으로 1, 2, 3(들이쉼) 4(멈춤) 5, 6(내쉼)을 세어보세요.

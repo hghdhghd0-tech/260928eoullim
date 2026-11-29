@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { CompetencyScore, GameStage, StudentProfile, ConflictRecord, ReflectionJournal } from './types';
 import { Navbar, displayName } from './components/Navbar';
 import { Stage1Character } from './components/Stage1Character';
@@ -10,6 +10,18 @@ import { TeacherToolkitModal } from './components/TeacherToolkitModal';
 import { StudentGuideModal } from './components/StudentGuideModal';
 import { ReflectionJournalModal } from './components/ReflectionJournalModal';
 import { StageMap } from './components/StageMap';
+
+// 입체 운동장은 three.js가 커서 지도를 열 때만 내려받음
+const PlaygroundWorld = lazy(() => import('./world/PlaygroundWorld'));
+
+const supportsWebGL = (() => {
+  try {
+    const c = document.createElement('canvas');
+    return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
+  } catch {
+    return false;
+  }
+})();
 import { sound } from './utils/sound';
 import { CHECK_IN_BONUS } from './utils/scoring';
 import { User, ShieldAlert, Swords, MessageSquareShare, Award, BookOpen, Check, Map as MapIcon } from 'lucide-react';
@@ -47,6 +59,31 @@ export default function App() {
   const [activeJournalStage, setActiveJournalStage] = useState<GameStage>('cooldown');
   // 방금 깬 단계 번호. 지도에서 클리어 안내와 걷기 연출을 한 번만 보여 줌
   const [justCleared, setJustCleared] = useState<number | null>(null);
+  // 지도 보기 방식: 입체 운동장(기본) 또는 간단한 2D 지도(오래된 태블릿용)
+  const [mapMode, setMapMode] = useState<'3d' | '2d'>(() => {
+    try {
+      return localStorage.getItem('eoullim_map_mode') === '2d' || !supportsWebGL ? '2d' : '3d';
+    } catch {
+      return supportsWebGL ? '3d' : '2d';
+    }
+  });
+  // 체육관 매트에서 도윤이와 6초 숨 고르기를 마쳤는지(마쳤으면 쿨다운 존의 호흡 실습은 완료로 표시)
+  const [worldBreathDone, setWorldBreathDone] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('eoullim_world_breath') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const switchMapMode = (m: '3d' | '2d') => {
+    setMapMode(m);
+    try {
+      localStorage.setItem('eoullim_map_mode', m);
+    } catch {
+      // ignore
+    }
+  };
 
   // Load from localStorage on mount (for tablet reliability)
   useEffect(() => {
@@ -152,7 +189,14 @@ export default function App() {
   };
 
   const resetAll = () => {
+    const keepMode = mapMode;
     localStorage.clear();
+    try {
+      localStorage.setItem('eoullim_map_mode', keepMode);
+    } catch {
+      // ignore
+    }
+    setWorldBreathDone(false);
     setMaxStageIndex(0);
     setJustCleared(null);
     setStage('character');
@@ -207,7 +251,7 @@ export default function App() {
             className={`flex items-center gap-2 px-2.5 py-2 rounded-xl ${stage === 'map' ? 'bg-emerald-50' : 'hover:bg-slate-50'} ${
               !student ? 'cursor-not-allowed' : ''
             }`}
-            title="운동장 지도 보기"
+            title="운동장 보기"
           >
             <span
               className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
@@ -274,7 +318,40 @@ export default function App() {
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 md:px-6 md:py-10 flex flex-col">
         {stage === 'character' && <Stage1Character onComplete={handleStage1Complete} />}
 
-        {stage === 'map' && student && (
+        {stage === 'map' && student && mapMode === '3d' && (
+          <Suspense
+            fallback={
+              <div className="w-full rounded-[28px] bg-gradient-to-b from-emerald-100 to-emerald-50 flex flex-col items-center justify-center gap-3 text-emerald-700 font-bold" style={{ height: 'clamp(440px, calc(100svh - 230px), 760px)' }}>
+                <span className="w-10 h-10 rounded-full border-4 border-emerald-200 border-t-emerald-500 animate-spin" />
+                운동장으로 가는 중…
+              </div>
+            }
+          >
+            <PlaygroundWorld
+              student={student}
+              maxStageIndex={maxStageIndex}
+              justClearedIndex={justCleared}
+              breathDone={worldBreathDone}
+              onEnterStage={(idx) => {
+                setJustCleared(null);
+                setStage(STAGE_ORDER[idx]);
+                window.scrollTo({ top: 0 });
+              }}
+              onCelebrationDone={() => setJustCleared(null)}
+              onBreathDone={() => {
+                setWorldBreathDone(true);
+                try {
+                  localStorage.setItem('eoullim_world_breath', '1');
+                } catch {
+                  // ignore
+                }
+              }}
+              onUse2D={() => switchMapMode('2d')}
+            />
+          </Suspense>
+        )}
+
+        {stage === 'map' && student && mapMode === '2d' && (
           <StageMap
             student={student}
             maxStageIndex={maxStageIndex}
@@ -285,11 +362,13 @@ export default function App() {
               window.scrollTo({ top: 0 });
             }}
             onCelebrationDone={() => setJustCleared(null)}
+            onUse3D={supportsWebGL ? () => switchMapMode('3d') : undefined}
           />
         )}
 
         {stage === 'cooldown' && (
           <Stage2EmotionCooldown
+            preBreathed={worldBreathDone}
             onComplete={handleStage2Complete}
             onOpenJournal={() => {
               setActiveJournalStage('cooldown');

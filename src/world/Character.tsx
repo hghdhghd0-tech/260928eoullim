@@ -1,0 +1,406 @@
+import React, { useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import type { Expression, Look } from './data';
+
+/*
+ * 트레이닝복 차림의 중학생 캐릭터 (도형만으로 만든 우리 앱 고유 캐릭터)
+ * - 흰 줄무늬 지퍼 트레이닝복, 가슴 교표, 흰 운동화, 큰 눈
+ * - motion 값으로 걷기·숨쉬기·응원·폴짝 뛰기를 움직임
+ */
+
+export interface Motion {
+  walking: boolean;
+  speed: number; // 0~1, 걷는 속도에 맞춰 팔다리 흔들기
+  breath: number; // 0~1, 숨 들이쉬면 커짐
+  cheer: boolean;
+  hopAt: number; // 이 시각(초)에 폴짝
+  anger: number; // 0~1, 화난 정도(머리 위 김)
+}
+
+export const makeMotion = (): Motion => ({ walking: false, speed: 0, breath: 0, cheer: false, hopAt: -10, anger: 0 });
+
+export type CharacterPose = 'stand' | 'sit' | 'bench';
+
+/* ---------- 공용 도형·재질 ---------- */
+
+const G = {
+  shoe: new THREE.BoxGeometry(0.17, 0.11, 0.3),
+  sole: new THREE.BoxGeometry(0.18, 0.04, 0.31),
+  thigh: new THREE.CapsuleGeometry(0.115, 0.22, 4, 10),
+  shin: new THREE.CapsuleGeometry(0.105, 0.24, 4, 10),
+  legStripe: new THREE.BoxGeometry(0.03, 0.3, 0.04),
+  hips: new THREE.CylinderGeometry(0.235, 0.22, 0.18, 14),
+  torso: new THREE.CapsuleGeometry(0.25, 0.26, 6, 16),
+  hem: new THREE.CylinderGeometry(0.262, 0.262, 0.06, 18),
+  zipper: new THREE.BoxGeometry(0.018, 0.5, 0.01),
+  collar: new THREE.CylinderGeometry(0.15, 0.17, 0.1, 14, 1, true),
+  tee: new THREE.CircleGeometry(0.07, 3),
+  emblem: new THREE.CircleGeometry(0.036, 6),
+  arm: new THREE.CapsuleGeometry(0.083, 0.42, 4, 10),
+  armStripe: new THREE.BoxGeometry(0.026, 0.44, 0.03),
+  hand: new THREE.SphereGeometry(0.082, 12, 10),
+  neck: new THREE.CylinderGeometry(0.075, 0.08, 0.12, 10),
+  head: new THREE.SphereGeometry(0.36, 28, 22),
+  ear: new THREE.SphereGeometry(0.07, 10, 8),
+  hairCap: new THREE.SphereGeometry(0.378, 26, 16, 0, Math.PI * 2, 0, Math.PI * 0.55),
+  buzzCap: new THREE.SphereGeometry(0.368, 26, 16, 0, Math.PI * 2, 0, Math.PI * 0.5),
+  spike: new THREE.ConeGeometry(0.1, 0.22, 6),
+  fringe: new THREE.ConeGeometry(0.075, 0.2, 5),
+  sweep: new THREE.SphereGeometry(0.16, 12, 10),
+  capTop: new THREE.SphereGeometry(0.385, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.48),
+  visor: new THREE.CylinderGeometry(0.2, 0.2, 0.03, 16, 1, false, -Math.PI / 2, Math.PI),
+  eye: new THREE.SphereGeometry(0.052, 14, 12),
+  shine: new THREE.SphereGeometry(0.017, 8, 6),
+  eyeArc: new THREE.TorusGeometry(0.045, 0.014, 6, 14, Math.PI),
+  brow: new THREE.BoxGeometry(0.1, 0.024, 0.02),
+  smile: new THREE.TorusGeometry(0.05, 0.013, 6, 14, Math.PI),
+  grin: new THREE.CircleGeometry(0.07, 18, Math.PI, Math.PI),
+  flat: new THREE.BoxGeometry(0.07, 0.016, 0.01),
+  blush: new THREE.SphereGeometry(0.055, 10, 8),
+  steam: new THREE.SphereGeometry(0.08, 10, 8),
+  ball: new THREE.IcosahedronGeometry(0.15, 1),
+  patch: new THREE.SphereGeometry(0.052, 6, 5),
+  towel: new THREE.TorusGeometry(0.19, 0.045, 8, 18),
+  towelEnd: new THREE.BoxGeometry(0.1, 0.22, 0.04),
+  paddle: new THREE.CylinderGeometry(0.1, 0.1, 0.02, 18),
+  handle: new THREE.BoxGeometry(0.035, 0.12, 0.03),
+  whistle: new THREE.BoxGeometry(0.06, 0.035, 0.08),
+  cord: new THREE.TorusGeometry(0.15, 0.008, 4, 18)
+};
+
+// 머리 위 삐죽 머리카락 다발: 머리 둘레의 한 점에서 뒤쪽으로 쓸리게
+const tuft = (theta: number, phi: number, s = 1, sweep = 0.6) => {
+  const n = new THREE.Vector3(Math.sin(theta) * Math.sin(phi), Math.cos(theta), Math.sin(theta) * Math.cos(phi));
+  const dir = n.clone().add(new THREE.Vector3(0, 0.25, -sweep)).normalize();
+  const pos = n.clone().multiplyScalar(0.33).add(dir.clone().multiplyScalar(0.07 * s));
+  return {
+    pos: [pos.x, pos.y + 0.02, pos.z] as [number, number, number],
+    quat: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir),
+    s
+  };
+};
+const PI = Math.PI;
+const TUFTS_SPIKY = [
+  tuft(0.15, PI, 1.1, 0.3),
+  tuft(0.38, 0.5, 0.95, 0.2),
+  tuft(0.38, -0.5, 0.95, 0.2),
+  tuft(0.55, PI - 0.55, 1),
+  tuft(0.55, PI + 0.55, 1),
+  tuft(0.75, PI, 1.05),
+  tuft(0.8, PI - 1.25, 0.9),
+  tuft(0.8, PI + 1.25, 0.9),
+  tuft(1.1, PI - 0.6, 0.85, 0.9),
+  tuft(1.1, PI + 0.6, 0.85, 0.9),
+  tuft(1.0, 1.25, 0.75, 0.2),
+  tuft(1.0, -1.25, 0.75, 0.2)
+];
+const TUFTS_SHORT = [tuft(0.25, PI, 0.8, 0.4), tuft(0.6, PI - 0.6, 0.75), tuft(0.6, PI + 0.6, 0.75), tuft(0.95, PI, 0.7, 0.9)];
+const TUFTS_SIDE = [tuft(0.3, PI, 0.8, 0.4), tuft(0.8, PI + 0.7, 0.75), tuft(0.85, PI - 0.4, 0.7, 0.9)];
+
+const matCache = new Map<string, THREE.MeshStandardMaterial>();
+const mat = (color: string, opts: Partial<THREE.MeshStandardMaterialParameters> = {}) => {
+  const key = color + JSON.stringify(opts);
+  let m = matCache.get(key);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ color, roughness: 0.72, metalness: 0, ...opts });
+    matCache.set(key, m);
+  }
+  return m;
+};
+
+const WHITE = '#F8FAFC';
+const INK = '#16161D';
+
+interface CharacterProps {
+  look: Look;
+  expression?: Expression;
+  pose?: CharacterPose;
+  motion?: React.MutableRefObject<Motion>;
+  seed?: number;
+}
+
+export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutral', pose = 'stand', motion, seed = 0 }) => {
+  const body = useRef<THREE.Group>(null);
+  const torso = useRef<THREE.Group>(null);
+  const head = useRef<THREE.Group>(null);
+  const armL = useRef<THREE.Group>(null);
+  const armR = useRef<THREE.Group>(null);
+  const thighL = useRef<THREE.Group>(null);
+  const thighR = useRef<THREE.Group>(null);
+  const shinL = useRef<THREE.Group>(null);
+  const shinR = useRef<THREE.Group>(null);
+  const steamRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const phase = useRef(seed * 1.7);
+  const fallback = useRef<Motion>(makeMotion());
+  const m = motion ?? fallback;
+
+  const suit = mat(look.suit);
+  const stripe = mat(WHITE);
+  const skin = mat(look.skin);
+  const hair = mat(look.hair, { roughness: 0.55 });
+  const ink = mat(INK, { roughness: 0.3 });
+  const steamMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, roughness: 1 }), []);
+
+  const sitY = pose === 'sit' ? -0.62 : pose === 'bench' ? -0.3 : 0;
+
+  useFrame((state, delta) => {
+    const mo = m.current;
+    const t = state.clock.elapsedTime;
+    const walking = mo.walking && pose === 'stand';
+    if (walking) phase.current += delta * (6 + 6 * mo.speed);
+    const p = phase.current;
+    const swing = walking ? Math.sin(p) * 0.6 : 0;
+
+    // 다리
+    if (thighL.current && thighR.current && shinL.current && shinR.current) {
+      if (pose === 'stand') {
+        thighL.current.rotation.x = THREE.MathUtils.lerp(thighL.current.rotation.x, swing, 0.4);
+        thighR.current.rotation.x = THREE.MathUtils.lerp(thighR.current.rotation.x, -swing, 0.4);
+        shinL.current.rotation.x = walking ? Math.max(0, -Math.sin(p)) * 0.7 : 0;
+        shinR.current.rotation.x = walking ? Math.max(0, Math.sin(p)) * 0.7 : 0;
+      } else if (pose === 'sit') {
+        thighL.current.rotation.x = -1.25;
+        thighR.current.rotation.x = -1.25;
+        thighL.current.rotation.z = 0.12;
+        thighR.current.rotation.z = -0.12;
+        shinL.current.rotation.x = 1.55;
+        shinR.current.rotation.x = 1.55;
+      } else {
+        thighL.current.rotation.x = -1.5;
+        thighR.current.rotation.x = -1.5;
+        shinL.current.rotation.x = 1.45 + Math.sin(t * 2 + seed) * 0.06;
+        shinR.current.rotation.x = 1.45 - Math.sin(t * 2 + seed) * 0.06;
+      }
+    }
+
+    // 팔
+    if (armL.current && armR.current) {
+      if (mo.cheer) {
+        const wave = Math.sin(t * 9 + seed) * 0.25;
+        armL.current.rotation.set(0, 0, -2.6 - wave);
+        armR.current.rotation.set(0, 0, 2.6 + wave);
+      } else if (pose === 'sit') {
+        // 무릎을 감싸 안은 자세
+        armL.current.rotation.set(-1.0, 0, -0.25);
+        armR.current.rotation.set(-1.0, 0, 0.25);
+      } else if (pose === 'bench') {
+        armL.current.rotation.set(-0.5, 0, -0.18);
+        armR.current.rotation.set(-0.5, 0, 0.18);
+      } else {
+        const idle = Math.sin(t * 1.6 + seed) * 0.04;
+        armL.current.rotation.x = THREE.MathUtils.lerp(armL.current.rotation.x, -swing * 0.9, 0.4);
+        armR.current.rotation.x = THREE.MathUtils.lerp(armR.current.rotation.x, swing * 0.9, 0.4);
+        armL.current.rotation.z = THREE.MathUtils.lerp(armL.current.rotation.z, -0.14 - idle - mo.breath * 0.12, 0.2);
+        armR.current.rotation.z = THREE.MathUtils.lerp(armR.current.rotation.z, 0.14 + idle + mo.breath * 0.12, 0.2);
+        armL.current.rotation.y = 0;
+        armR.current.rotation.y = 0;
+      }
+    }
+
+    // 몸통: 걸을 때 통통, 숨쉴 때 가슴이 부풂
+    if (body.current) {
+      const hopT = t - mo.hopAt;
+      const hop = hopT >= 0 && hopT < 0.5 ? Math.sin((hopT / 0.5) * Math.PI) * 0.35 : 0;
+      const cheerHop = mo.cheer ? Math.abs(Math.sin(t * 5 + seed)) * 0.12 : 0;
+      body.current.position.y = sitY + (walking ? Math.abs(Math.sin(p)) * 0.06 : 0) + hop + cheerHop;
+    }
+    if (torso.current) {
+      const breathe = 1 + Math.sin(t * 2.1 + seed) * 0.012 + mo.breath * 0.06;
+      torso.current.scale.set(breathe, 1 + mo.breath * 0.03, breathe);
+    }
+    if (head.current) {
+      head.current.rotation.x = THREE.MathUtils.lerp(head.current.rotation.x, -mo.breath * 0.18 + (pose === 'sit' && expression === 'angry' ? 0.18 : 0), 0.1);
+      head.current.rotation.z = Math.sin(t * 1.3 + seed) * 0.03;
+      head.current.position.y = 1.86 + mo.breath * 0.03;
+    }
+
+    // 화난 정도만큼 머리 위로 김이 올라감
+    steamRefs.current.forEach((s, i) => {
+      if (!s) return;
+      const k = (t * 0.9 + i * 0.5) % 1;
+      s.visible = mo.anger > 0.05;
+      s.position.set((i === 0 ? -0.2 : 0.22) + Math.sin(k * 6 + i) * 0.04, 2.25 + k * 0.5, 0);
+      const sc = (0.6 + k * 0.9) * (0.5 + mo.anger * 0.6);
+      s.scale.setScalar(sc);
+    });
+    steamMat.opacity = 0.75 * Math.min(1, m.current.anger * 1.2);
+  });
+
+  const eyes = () => {
+    if (expression === 'happy') {
+      return [-1, 1].map((sx) => (
+        <mesh key={sx} geometry={G.eyeArc} material={ink} position={[sx * 0.125, 0.005, 0.335]} rotation={[0, 0, 0]} />
+      ));
+    }
+    return [-1, 1].map((sx) => (
+      <group key={sx} position={[sx * 0.125, 0, 0.318]}>
+        <mesh geometry={G.eye} material={ink} scale={[0.82, expression === 'calm' ? 0.55 : 1.18, 0.5]} />
+        <mesh geometry={G.shine} material={stripe} position={[0.016, expression === 'calm' ? 0.006 : 0.024, 0.024]} />
+      </group>
+    ));
+  };
+
+  const brows = () => {
+    const tilt = expression === 'angry' ? 0.42 : expression === 'worried' ? -0.38 : 0;
+    const y = expression === 'angry' ? 0.1 : 0.125;
+    return [-1, 1].map((sx) => (
+      <mesh key={sx} geometry={G.brow} material={hair} position={[sx * 0.125, y, 0.322]} rotation={[0, 0, -sx * tilt]} />
+    ));
+  };
+
+  const mouth = () => {
+    if (expression === 'happy') return <mesh geometry={G.grin} material={mat('#9F1239', { roughness: 0.5 })} position={[0, -0.095, 0.345]} />;
+    if (expression === 'angry') return <mesh geometry={G.smile} material={ink} position={[0, -0.15, 0.34]} scale={0.8} />;
+    if (expression === 'worried') return <mesh geometry={G.flat} material={ink} position={[0, -0.12, 0.35]} rotation={[0, 0, 0.12]} />;
+    return <mesh geometry={G.smile} material={ink} position={[0, -0.1, 0.343]} rotation={[0, 0, Math.PI]} scale={expression === 'calm' ? 0.85 : 0.75} />;
+  };
+
+  const hairStyle = () => {
+    if (look.hairStyle === 'cap') {
+      const capMat = mat('#10B981', { roughness: 0.6 });
+      const visorMat = mat('#0B8A60', { roughness: 0.6 });
+      const white = mat('#FFFFFF', { roughness: 0.5 });
+      return (
+        <group>
+          {/* 모자 아래로 보이는 뒷머리 */}
+          <mesh geometry={G.hairCap} material={hair} rotation={[-0.32, 0, 0]} position={[0, 0.0, -0.03]} />
+          {/* 납작한 야구모자 + 꼭지 단추 + 앞 로고 + 길게 나온 챙 */}
+          <mesh geometry={G.capTop} material={capMat} position={[0, 0.06, -0.01]} rotation={[-0.12, 0, 0]} scale={[1.02, 0.8, 1.02]} />
+          <mesh geometry={G.ear} material={capMat} position={[0, 0.36, -0.04]} scale={0.6} />
+          <mesh geometry={G.shine} material={white} position={[0, 0.24, 0.31]} scale={[4.2, 3.2, 1.2]} />
+          <mesh geometry={G.visor} material={visorMat} position={[0, 0.08, 0.27]} rotation={[0.1, 0, 0]} scale={[1.15, 1, 1.7]} />
+          <mesh geometry={G.fringe} material={hair} position={[0.27, -0.06, 0.12]} rotation={[0, 0, 2.6]} />
+          <mesh geometry={G.fringe} material={hair} position={[-0.27, -0.06, 0.12]} rotation={[0, 0, -2.6]} />
+        </group>
+      );
+    }
+    const spikes = look.hairStyle === 'spiky' ? TUFTS_SPIKY : look.hairStyle === 'short' ? TUFTS_SHORT : look.hairStyle === 'side' ? TUFTS_SIDE : [];
+    return (
+      <group>
+        <mesh
+          geometry={look.hairStyle === 'buzz' ? G.buzzCap : G.hairCap}
+          material={hair}
+          rotation={[-0.32, 0, 0]}
+          position={[0, 0.02, -0.02]}
+        />
+        {spikes.map((t, i) => (
+          <mesh key={i} geometry={G.spike} material={hair} position={t.pos} quaternion={t.quat} scale={t.s} />
+        ))}
+        {look.hairStyle !== 'buzz' && (
+          <>
+            {/* 앞머리 */}
+            <mesh geometry={G.fringe} material={hair} position={[-0.13, 0.2, 0.27]} rotation={[2.3, 0, 0.35]} />
+            <mesh geometry={G.fringe} material={hair} position={[0.02, 0.22, 0.29]} rotation={[2.25, 0, -0.1]} />
+            <mesh geometry={G.fringe} material={hair} position={[0.16, 0.2, 0.26]} rotation={[2.3, 0, -0.45]} />
+          </>
+        )}
+        {look.hairStyle === 'side' && <mesh geometry={G.sweep} material={hair} position={[-0.14, 0.24, 0.2]} scale={[1.5, 0.6, 0.9]} rotation={[0.3, 0, 0.4]} />}
+      </group>
+    );
+  };
+
+  const leg = (side: 1 | -1, thighRef: React.RefObject<THREE.Group | null>, shinRef: React.RefObject<THREE.Group | null>) => (
+    <group ref={thighRef} position={[side * 0.12, 0.8, 0]}>
+      <mesh geometry={G.thigh} material={suit} position={[0, -0.2, 0]} castShadow />
+      <mesh geometry={G.legStripe} material={stripe} position={[side * 0.108, -0.2, 0]} />
+      <group ref={shinRef} position={[0, -0.4, 0]}>
+        <mesh geometry={G.shin} material={suit} position={[0, -0.18, 0]} castShadow />
+        <mesh geometry={G.legStripe} material={stripe} position={[side * 0.098, -0.17, 0]} />
+        <mesh geometry={G.shoe} material={stripe} position={[0, -0.36, 0.05]} castShadow />
+        <mesh geometry={G.sole} material={mat('#64748B')} position={[0, -0.42, 0.05]} />
+      </group>
+    </group>
+  );
+
+  const arm = (side: 1 | -1, ref: React.RefObject<THREE.Group | null>) => (
+    <group ref={ref} position={[side * 0.31, 1.42, 0]} rotation={[0, 0, side * 0.14]}>
+      <mesh geometry={G.arm} material={suit} position={[0, -0.27, 0]} castShadow />
+      <mesh geometry={G.armStripe} material={stripe} position={[side * 0.078, -0.25, 0]} />
+      <mesh geometry={G.hand} material={skin} position={[0, -0.56, 0]} />
+      {side === 1 && look.prop === 'paddle' && (
+        <group position={[0.02, -0.66, 0.06]} rotation={[0.3, 0, 0]}>
+          <mesh geometry={G.handle} material={mat('#B45309')} />
+          <mesh geometry={G.paddle} material={mat('#DC2626')} position={[0, -0.14, 0]} rotation={[Math.PI / 2, 0, 0]} />
+        </group>
+      )}
+    </group>
+  );
+
+  return (
+    <group>
+      <group ref={body}>
+        {leg(-1, thighL, shinL)}
+        {leg(1, thighR, shinR)}
+        <mesh geometry={G.hips} material={suit} position={[0, 0.84, 0]} castShadow />
+        <group ref={torso} position={[0, 1.13, 0]}>
+          <mesh geometry={G.torso} material={suit} scale={[1.06, 1, 0.84]} castShadow />
+          <mesh geometry={G.hem} material={stripe} position={[0, -0.31, 0]} scale={[1.04, 1, 0.86]} />
+          <mesh geometry={G.zipper} material={mat('#E2E8F0')} position={[0, 0.0, 0.212]} />
+          <mesh geometry={G.collar} material={suit} position={[0, 0.39, 0]} scale={[1, 1, 0.9]} />
+          <mesh geometry={G.tee} material={stripe} position={[0, 0.33, 0.2]} rotation={[0, 0, -Math.PI / 2]} />
+          <mesh geometry={G.emblem} material={stripe} position={[0.11, 0.17, 0.206]} rotation={[-0.05, 0.25, 0]} />
+          {look.prop === 'towel' && (
+            <group position={[0, 0.36, 0.02]}>
+              <mesh geometry={G.towel} material={stripe} rotation={[Math.PI / 2 - 0.25, 0, 0]} />
+              <mesh geometry={G.towelEnd} material={stripe} position={[-0.1, -0.12, 0.17]} rotation={[-0.15, 0, 0.05]} />
+              <mesh geometry={G.towelEnd} material={stripe} position={[0.1, -0.12, 0.17]} rotation={[-0.15, 0, -0.05]} />
+            </group>
+          )}
+          {look.prop === 'whistle' && (
+            <group position={[0, 0.3, 0.02]}>
+              <mesh geometry={G.cord} material={mat('#F59E0B')} rotation={[Math.PI / 2 - 0.35, 0, 0]} />
+              <mesh geometry={G.whistle} material={mat('#CBD5E1', { metalness: 0.6, roughness: 0.3 })} position={[0, -0.2, 0.2]} />
+            </group>
+          )}
+        </group>
+        {arm(-1, armL)}
+        {arm(1, armR)}
+        {look.prop === 'ball' && (
+          <group position={[-0.42, 0.9, 0.12]}>
+            <mesh geometry={G.ball} material={stripe} castShadow />
+            {[
+              [0, 0.11, 0.06],
+              [0.1, -0.03, 0.08],
+              [-0.1, -0.04, 0.07],
+              [0.02, -0.08, -0.1],
+              [-0.06, 0.07, -0.1]
+            ].map((p, i) => (
+              <mesh key={i} geometry={G.patch} material={ink} position={p as [number, number, number]} />
+            ))}
+          </group>
+        )}
+        <mesh geometry={G.neck} material={skin} position={[0, 1.58, 0]} />
+        <group ref={head} position={[0, 1.86, 0]}>
+          <mesh geometry={G.head} material={skin} scale={[1, 1.02, 0.97]} castShadow />
+          <mesh geometry={G.ear} material={skin} position={[-0.345, -0.02, 0]} scale={[0.6, 1, 0.8]} />
+          <mesh geometry={G.ear} material={skin} position={[0.345, -0.02, 0]} scale={[0.6, 1, 0.8]} />
+          {hairStyle()}
+          {eyes()}
+          {brows()}
+          {mouth()}
+          {[-1, 1].map((sx) => (
+            <mesh
+              key={sx}
+              geometry={G.blush}
+              material={mat(expression === 'angry' ? '#F87171' : '#FDA4AF', { transparent: true, opacity: expression === 'angry' ? 0.75 : 0.5 })}
+              position={[sx * 0.21, -0.075, 0.27]}
+              scale={[1.1, 0.6, 0.4]}
+            />
+          ))}
+        </group>
+        {[0, 1].map((i) => (
+          <mesh
+            key={i}
+            ref={(el) => {
+              steamRefs.current[i] = el;
+            }}
+            geometry={G.steam}
+            material={steamMat}
+            visible={false}
+          />
+        ))}
+      </group>
+    </group>
+  );
+};
