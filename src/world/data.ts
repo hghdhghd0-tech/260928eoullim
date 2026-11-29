@@ -34,7 +34,15 @@ export const SUIT_COLORS: { id: string; name: string; color: string }[] = [
   { id: 'grey', name: '회색', color: '#7A8394' }
 ];
 
-export const PLAYER_LOOK = (suit: string): Look => ({ suit, skin: '#FFD9BC', hair: '#15151B', hairStyle: 'spiky' });
+// 고른 색의 '다섯 친구' 그림 속 친구와 비슷한 머리(색·모양)로
+const PLAYER_HAIR: Record<string, { hair: string; hairStyle: HairStyle }> = {
+  '#1F2B5E': { hair: '#15151B', hairStyle: 'spiky' },
+  '#2C5BD0': { hair: '#15151B', hairStyle: 'short' },
+  '#1E8A4E': { hair: '#15151B', hairStyle: 'short' },
+  '#8C2D59': { hair: '#5E3431', hairStyle: 'side' },
+  '#7A8394': { hair: '#5C4232', hairStyle: 'side' }
+};
+export const PLAYER_LOOK = (suit: string): Look => ({ suit, skin: '#FFD9BC', ...(PLAYER_HAIR[suit] ?? PLAYER_HAIR['#1F2B5E']) });
 
 export const SPEAKERS: Record<string, Speaker> = {
   coach: {
@@ -45,7 +53,7 @@ export const SPEAKERS: Record<string, Speaker> = {
   doyun: {
     name: '도윤',
     tag: '#BE185D',
-    look: { suit: '#8C2D59', skin: '#FFDAB9', hair: '#2A211C', hairStyle: 'side', prop: 'towel' }
+    look: { suit: '#8C2D59', skin: '#FFDAB9', hair: '#5E3431', hairStyle: 'side', prop: 'towel' }
   },
   siwoo: {
     name: '시우',
@@ -60,7 +68,7 @@ export const SPEAKERS: Record<string, Speaker> = {
   taemin: {
     name: '태민',
     tag: '#475569',
-    look: { suit: '#7A8394', skin: '#F9D4B2', hair: '#2B2420', hairStyle: 'buzz' }
+    look: { suit: '#7A8394', skin: '#F9D4B2', hair: '#5C4232', hairStyle: 'buzz' }
   },
   gunwoo: {
     name: '건우',

@@ -7,6 +7,7 @@ import { CompetencyScore, ScenarioChoice, ConflictRecord } from '../types';
 import { sound } from '../utils/sound';
 import { MIND_READ_BONUS } from '../utils/scoring';
 import { supportsWebGL } from '../utils/webgl';
+import { portraitFor } from '../world/portraits';
 import { QUEST_CAST } from '../world/quest/questCast';
 import { QuestDialogue, QuestChoice, QuestLine } from '../world/quest/QuestDialogue';
 import type { QuestSpeaker } from '../world/quest/QuestStage';
@@ -211,7 +212,7 @@ export const Stage3ScenarioRPG: React.FC<Stage3ScenarioRPGProps> = ({ onComplete
           choices: quest.choices.map((c) => ({ id: c.id, label: c.text, state: tried.includes(c.id) ? 'tried' : null }))
         };
       case 'mine':
-        return selectedChoice ? { line: { speaker: '나', tag: ME, text: selectedChoice.text }, next: showReaction } : null;
+        return selectedChoice ? { line: { speaker: '나', tag: ME, text: selectedChoice.text, avatar: portraitFor(suit) }, next: showReaction } : null;
       case 'reaction':
         return selectedChoice
           ? { line: { speaker: '그러자…', tag: selectedChoice.isBest ? '#0D9488' : '#E11D48', text: selectedChoice.reaction }, next: () => setBeat('result') }

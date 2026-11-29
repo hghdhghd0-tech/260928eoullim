@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Check, Hand, Wind } from 'lucide-react';
 import { DialogueChoice, DialogueLine, SPEAKERS, SUIT_COLORS } from './data';
 import { sound } from '../utils/sound';
+import { PORTRAIT_BY_ID } from './portraits';
 
 /* ---------- [[강조]] 표시를 민트 글자로 ---------- */
 
@@ -464,7 +465,7 @@ export const SuitPicker: React.FC<{ name: string; initial: string; onPick: (colo
         <p className="text-xs font-black tracking-[0.2em] text-emerald-600">READY?</p>
         <h3 className="mt-1 text-2xl font-black text-slate-900">{name}의 체육복 색을 골라요</h3>
         <p className="mt-1 text-sm font-semibold text-slate-500">운동장에서 이 색 트레이닝복을 입고 다녀요</p>
-        <div className="mt-5 grid grid-cols-5 gap-2.5">
+        <div className="mt-5 grid grid-cols-5 gap-1.5 sm:gap-2.5">
           {SUIT_COLORS.map((c) => (
             <button
               key={c.id}
@@ -476,10 +477,11 @@ export const SuitPicker: React.FC<{ name: string; initial: string; onPick: (colo
               className={`flex flex-col items-center gap-1.5 rounded-2xl py-2.5 ${sel === c.color ? 'bg-emerald-50 ring-2 ring-emerald-500' : 'hover:bg-slate-50'}`}
               aria-pressed={sel === c.color}
             >
-              <span className="relative w-11 h-11 rounded-full shadow-md" style={{ background: c.color }}>
-                <span className="absolute left-1/2 top-1 bottom-1 w-[2px] -translate-x-1/2 bg-white/70" />
-                <span className="absolute left-1 top-1/2 w-2.5 h-[2px] bg-white/80" />
-                <span className="absolute right-1 top-1/2 w-2.5 h-[2px] bg-white/80" />
+              <span
+                className={`relative w-14 h-14 rounded-full overflow-hidden bg-slate-100 transition-transform ${sel === c.color ? 'scale-105' : ''}`}
+                style={{ boxShadow: `0 0 0 3px ${c.color}, 0 8px 16px -6px rgba(15,23,42,0.4)` }}
+              >
+                <img src={PORTRAIT_BY_ID[c.id]} alt="" draggable={false} className="w-full h-full object-cover" />
               </span>
               <span className={`text-sm font-bold ${sel === c.color ? 'text-emerald-700' : 'text-slate-600'}`}>{c.name}</span>
             </button>

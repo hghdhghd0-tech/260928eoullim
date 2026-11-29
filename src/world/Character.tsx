@@ -44,16 +44,18 @@ const G = {
   sole: new THREE.BoxGeometry(0.18, 0.04, 0.31),
   thigh: new THREE.CapsuleGeometry(0.115, 0.22, 4, 10),
   shin: new THREE.CapsuleGeometry(0.105, 0.24, 4, 10),
-  legStripe: new THREE.BoxGeometry(0.03, 0.3, 0.04),
+  // 두 줄 흰 줄무늬(그림 속 트레이닝복처럼)
+  legStripe: new THREE.BoxGeometry(0.03, 0.3, 0.012),
   hips: new THREE.CylinderGeometry(0.235, 0.22, 0.18, 14),
   torso: new THREE.CapsuleGeometry(0.25, 0.26, 6, 16),
   hem: new THREE.CylinderGeometry(0.262, 0.262, 0.06, 18),
   zipper: new THREE.BoxGeometry(0.018, 0.5, 0.01),
   collar: new THREE.CylinderGeometry(0.15, 0.17, 0.1, 14, 1, true),
   tee: new THREE.CircleGeometry(0.07, 3),
-  emblem: new THREE.CircleGeometry(0.036, 6),
+  emblem: new THREE.PlaneGeometry(0.072, 0.081),
+  shoeBand: new THREE.BoxGeometry(0.178, 0.03, 0.17),
   arm: new THREE.CapsuleGeometry(0.083, 0.42, 4, 10),
-  armStripe: new THREE.BoxGeometry(0.026, 0.44, 0.03),
+  armStripe: new THREE.BoxGeometry(0.026, 0.44, 0.01),
   hand: new THREE.SphereGeometry(0.082, 12, 10),
   neck: new THREE.CylinderGeometry(0.075, 0.08, 0.12, 10),
   head: new THREE.SphereGeometry(0.36, 28, 22),
@@ -66,6 +68,11 @@ const G = {
   capTop: new THREE.SphereGeometry(0.385, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.48),
   visor: new THREE.CylinderGeometry(0.2, 0.2, 0.03, 16, 1, false, -Math.PI / 2, Math.PI),
   eye: new THREE.SphereGeometry(0.052, 14, 12),
+  sclera: new THREE.SphereGeometry(0.068, 18, 14),
+  iris: new THREE.SphereGeometry(0.047, 16, 12),
+  pupil: new THREE.SphereGeometry(0.024, 12, 8),
+  lid: new THREE.TorusGeometry(0.066, 0.011, 6, 18, Math.PI),
+  nose: new THREE.SphereGeometry(0.034, 12, 8),
   shine: new THREE.SphereGeometry(0.017, 8, 6),
   eyeArc: new THREE.TorusGeometry(0.045, 0.014, 6, 14, Math.PI),
   brow: new THREE.BoxGeometry(0.1, 0.024, 0.02),
@@ -119,6 +126,32 @@ const TUFTS_SPIKY = [
 const TUFTS_SHORT = [tuft(0.25, PI, 0.8, 0.4), tuft(0.6, PI - 0.6, 0.75), tuft(0.6, PI + 0.6, 0.75), tuft(0.95, PI, 0.7, 0.9)];
 const TUFTS_SIDE = [tuft(0.3, PI, 0.8, 0.4), tuft(0.8, PI + 0.7, 0.75), tuft(0.85, PI - 0.4, 0.7, 0.9)];
 
+// 앞머리 다발: 끝점(이마 위)과 내려오는 방향으로 원뿔을 놓음. 원뿔 꼭짓점이 끝점에 오도록
+const lock = (x: number, tipY: number, lean: number, s = 1, out = 0.012) => {
+  const z = Math.sqrt(Math.max(0, 0.1296 - x * x - tipY * tipY)) * 0.97 + out;
+  const tip = new THREE.Vector3(x, tipY, z);
+  const dir = new THREE.Vector3(lean, -1, 0.32).normalize();
+  const h = 0.1 * s;
+  const c = tip.clone().sub(dir.clone().multiplyScalar(h));
+  return {
+    pos: [c.x, c.y, c.z] as [number, number, number],
+    quat: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir),
+    s: [1.05, s, 0.8] as [number, number, number]
+  };
+};
+const FRINGE = [
+  lock(-0.27, 0.04, -0.35, 1),
+  lock(-0.19, 0.09, -0.2, 1),
+  lock(-0.1, 0.115, 0.05, 1.05),
+  lock(-0.01, 0.1, 0.22, 1.15),
+  lock(0.085, 0.12, 0.3, 1.05),
+  lock(0.175, 0.095, 0.45, 1),
+  lock(0.26, 0.05, 0.6, 0.95),
+  // 귀 앞으로 내려오는 옆머리
+  lock(-0.325, -0.05, -0.25, 0.95, 0.015),
+  lock(0.325, -0.05, 0.25, 0.95, 0.015)
+];
+
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
 const mat = (color: string, opts: Partial<THREE.MeshStandardMaterialParameters> = {}) => {
   const key = color + JSON.stringify(opts);
@@ -129,6 +162,46 @@ const mat = (color: string, opts: Partial<THREE.MeshStandardMaterialParameters> 
   }
   return m;
 };
+
+// 가슴 교표: 남색 방패 + 흰 테두리 (한 번만 그려서 모든 캐릭터가 같이 씀)
+let emblemMat: THREE.MeshStandardMaterial | null = null;
+const getEmblemMat = () => {
+  if (emblemMat) return emblemMat;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 72;
+  const g = c.getContext('2d');
+  if (g) {
+    const shield = (i: number) => {
+      g.beginPath();
+      g.moveTo(4 + i, 5 + i);
+      g.lineTo(60 - i, 5 + i);
+      g.lineTo(60 - i, 32);
+      g.quadraticCurveTo(60 - i, 56 - i * 0.6, 32, 68 - i);
+      g.quadraticCurveTo(4 + i, 56 - i * 0.6, 4 + i, 32);
+      g.closePath();
+    };
+    shield(0);
+    g.fillStyle = '#FFFFFF';
+    g.fill();
+    shield(5);
+    g.fillStyle = '#26326E';
+    g.fill();
+    g.fillStyle = '#FFFFFF';
+    g.font = '900 21px sans-serif';
+    g.textAlign = 'center';
+    g.fillText('YC', 32, 38);
+    g.fillRect(17, 45, 30, 3);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  emblemMat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.4, roughness: 0.6 });
+  return emblemMat;
+};
+
+// 눈은 머리(구) 표면을 따라 살짝 바깥을 보게 붙임
+const EYE_X = 0.125;
+const EYE_N = Math.asin(EYE_X / 0.36);
 
 const WHITE = '#F8FAFC';
 const INK = '#16161D';
@@ -258,10 +331,17 @@ export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutra
         <mesh key={sx} geometry={G.eyeArc} material={ink} position={[sx * 0.125, 0.005, 0.335]} rotation={[0, 0, 0]} />
       ));
     }
+    // 큰 갈색 눈동자 + 양옆에만 살짝 보이는 흰자 + 동공 + 반짝임 두 개 + 윗눈썹선
+    const open = expression === 'calm' ? 0.55 : 1;
+    const irisMat = mat('#4A2C1A', { roughness: 0.3 });
     return [-1, 1].map((sx) => (
-      <group key={sx} position={[sx * 0.125, 0, 0.318]}>
-        <mesh geometry={G.eye} material={ink} scale={[0.82, expression === 'calm' ? 0.55 : 1.18, 0.5]} />
-        <mesh geometry={G.shine} material={stripe} position={[0.016, expression === 'calm' ? 0.006 : 0.024, 0.024]} />
+      <group key={sx} position={[sx * (EYE_X - 0.006), 0.004, 0.312]} rotation={[0, sx * EYE_N * 0.9, 0]}>
+        <mesh geometry={G.sclera} material={stripe} scale={[0.92, 0.98 * open, 0.3]} />
+        <mesh geometry={G.iris} material={irisMat} position={[0, 0.002, 0.008]} scale={[0.98, 1.3 * open, 0.32]} />
+        <mesh geometry={G.pupil} material={ink} position={[0, 0.0, 0.015]} scale={[0.95, 1.25 * open, 0.32]} />
+        <mesh geometry={G.shine} material={stripe} position={[0.014, 0.022 * open, 0.022]} scale={[1.1, 1.1 * open, 1]} />
+        <mesh geometry={G.shine} material={stripe} position={[-0.012, -0.02 * open, 0.02]} scale={[0.6, 0.6 * open, 0.6]} />
+        <mesh geometry={G.lid} material={ink} position={[0, -0.002, 0.004]} scale={[0.96, 1.02 * open, 0.45]} />
       </group>
     ));
   };
@@ -306,18 +386,18 @@ export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutra
         <mesh
           geometry={look.hairStyle === 'buzz' ? G.buzzCap : G.hairCap}
           material={hair}
-          rotation={[-0.32, 0, 0]}
+          rotation={[look.hairStyle === 'buzz' ? -0.32 : -0.5, 0, 0]}
           position={[0, 0.02, -0.02]}
         />
         {spikes.map((t, i) => (
-          <mesh key={i} geometry={G.spike} material={hair} position={t.pos} quaternion={t.quat} scale={t.s} />
+          <mesh key={i} geometry={G.spike} material={hair} position={t.pos} quaternion={t.quat} scale={look.hairStyle === 'spiky' ? [t.s * 1.25, t.s * 0.72, t.s * 1.25] : t.s} />
         ))}
         {look.hairStyle !== 'buzz' && (
           <>
-            {/* 앞머리 */}
-            <mesh geometry={G.fringe} material={hair} position={[-0.13, 0.2, 0.27]} rotation={[2.3, 0, 0.35]} />
-            <mesh geometry={G.fringe} material={hair} position={[0.02, 0.22, 0.29]} rotation={[2.25, 0, -0.1]} />
-            <mesh geometry={G.fringe} material={hair} position={[0.16, 0.2, 0.26]} rotation={[2.3, 0, -0.45]} />
+            {/* 앞머리: 이마로 내려오는 뾰족한 머리 다발(길이를 들쭉날쭉하게 해서 그림처럼 자연스럽게) */}
+            {FRINGE.map((f, i) => (
+              <mesh key={'f' + i} geometry={G.fringe} material={hair} position={f.pos} quaternion={f.quat} scale={f.s} />
+            ))}
           </>
         )}
         {look.hairStyle === 'side' && <mesh geometry={G.sweep} material={hair} position={[-0.14, 0.24, 0.2]} scale={[1.5, 0.6, 0.9]} rotation={[0.3, 0, 0.4]} />}
@@ -328,11 +408,14 @@ export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutra
   const leg = (side: 1 | -1, thighRef: React.RefObject<THREE.Group | null>, shinRef: React.RefObject<THREE.Group | null>) => (
     <group ref={thighRef} position={[side * 0.12, 0.8, 0]}>
       <mesh geometry={G.thigh} material={suit} position={[0, -0.2, 0]} castShadow />
-      <mesh geometry={G.legStripe} material={stripe} position={[side * 0.108, -0.2, 0]} />
+      <mesh geometry={G.legStripe} material={stripe} position={[side * 0.108, -0.2, 0.013]} />
+      <mesh geometry={G.legStripe} material={stripe} position={[side * 0.108, -0.2, -0.013]} />
       <group ref={shinRef} position={[0, -0.4, 0]}>
         <mesh geometry={G.shin} material={suit} position={[0, -0.18, 0]} castShadow />
-        <mesh geometry={G.legStripe} material={stripe} position={[side * 0.098, -0.17, 0]} />
+        <mesh geometry={G.legStripe} material={stripe} position={[side * 0.098, -0.17, 0.013]} />
+        <mesh geometry={G.legStripe} material={stripe} position={[side * 0.098, -0.17, -0.013]} />
         <mesh geometry={G.shoe} material={stripe} position={[0, -0.36, 0.05]} castShadow />
+        <mesh geometry={G.shoeBand} material={suit} position={[0, -0.35, 0.04]} />
         <mesh geometry={G.sole} material={mat('#64748B')} position={[0, -0.42, 0.05]} />
       </group>
     </group>
@@ -341,7 +424,8 @@ export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutra
   const arm = (side: 1 | -1, ref: React.RefObject<THREE.Group | null>) => (
     <group ref={ref} position={[side * 0.31, 1.42, 0]} rotation={[0, 0, side * 0.14]}>
       <mesh geometry={G.arm} material={suit} position={[0, -0.27, 0]} castShadow />
-      <mesh geometry={G.armStripe} material={stripe} position={[side * 0.078, -0.25, 0]} />
+      <mesh geometry={G.armStripe} material={stripe} position={[side * 0.078, -0.25, 0.012]} />
+      <mesh geometry={G.armStripe} material={stripe} position={[side * 0.078, -0.25, -0.012]} />
       <mesh geometry={G.hand} material={skin} position={[0, -0.56, 0]} />
       {side === 1 && look.prop === 'phone' && (
         <group position={[0, -0.63, 0.02]} rotation={[0.6, 0, 0]}>
@@ -369,8 +453,8 @@ export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutra
           <mesh geometry={G.hem} material={stripe} position={[0, -0.31, 0]} scale={[1.04, 1, 0.86]} />
           <mesh geometry={G.zipper} material={mat('#E2E8F0')} position={[0, 0.0, 0.212]} />
           <mesh geometry={G.collar} material={suit} position={[0, 0.39, 0]} scale={[1, 1, 0.9]} />
-          <mesh geometry={G.tee} material={stripe} position={[0, 0.33, 0.2]} rotation={[0, 0, -Math.PI / 2]} />
-          <mesh geometry={G.emblem} material={stripe} position={[0.11, 0.17, 0.206]} rotation={[-0.05, 0.25, 0]} />
+          <mesh geometry={G.tee} material={mat('#E3E6EB')} position={[0, 0.33, 0.2]} rotation={[0, 0, -Math.PI / 2]} />
+          <mesh geometry={G.emblem} material={getEmblemMat()} position={[0.112, 0.17, 0.204]} rotation={[-0.05, 0.4, 0]} />
           {look.prop === 'towel' && (
             <group position={[0, 0.36, 0.02]}>
               <mesh geometry={G.towel} material={stripe} rotation={[Math.PI / 2 - 0.25, 0, 0]} />
@@ -423,6 +507,7 @@ export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutra
           {eyes()}
           {brows()}
           {mouth()}
+          <mesh geometry={G.nose} material={skin} position={[0, -0.04, 0.343]} scale={[0.75, 0.55, 0.6]} />
           {[-1, 1].map((sx) => (
             <mesh
               key={sx}

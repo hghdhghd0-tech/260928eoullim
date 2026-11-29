@@ -5,6 +5,7 @@ import confetti from 'canvas-confetti';
 import { sound } from '../utils/sound';
 import { supportsWebGL } from '../utils/webgl';
 import { SPEAKERS } from '../world/data';
+import { portraitFor } from '../world/portraits';
 import { QUEST_CAST } from '../world/quest/questCast';
 import { QuestDialogue, QuestChoice, QuestLine } from '../world/quest/QuestDialogue';
 import type { QuestSpeaker } from '../world/quest/QuestStage';
@@ -269,7 +270,7 @@ export const Stage2EmotionCooldown: React.FC<Stage2EmotionCooldownProps> = ({ pr
           next: () => setBeat(parts.said ? 'qMine' : 'qAsk')
         };
       case 'qMine':
-        return { line: { speaker: '나', tag: ME, text: parts.said }, next: () => setBeat('qAsk') };
+        return { line: { speaker: '나', tag: ME, text: parts.said, avatar: portraitFor(suit) }, next: () => setBeat('qAsk') };
       case 'qAsk':
         return {
           line: {
