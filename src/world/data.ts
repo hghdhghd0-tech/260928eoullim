@@ -16,7 +16,7 @@ export interface Look {
   hair: string;
   hairStyle: HairStyle;
   teacher?: boolean;
-  prop?: 'ball' | 'towel' | 'paddle' | 'whistle';
+  prop?: 'ball' | 'towel' | 'paddle' | 'whistle' | 'phone' | 'headset';
 }
 
 export interface Speaker {
@@ -38,7 +38,7 @@ export const PLAYER_LOOK = (suit: string): Look => ({ suit, skin: '#FFD9BC', hai
 
 export const SPEAKERS: Record<string, Speaker> = {
   coach: {
-    name: '체육 선생님',
+    name: '김진균 선생님',
     tag: '#F59E0B',
     look: { suit: '#2A2F38', skin: '#F4CCA6', hair: '#1F2937', hairStyle: 'cap', teacher: true, prop: 'whistle' }
   },
@@ -120,7 +120,7 @@ export const FIELD_TREES: { x: number; z: number; s: number; kind: 'round' | 'pi
 
 export const FIELD: SceneLayout = {
   id: 'field',
-  title: '어울림 운동장',
+  title: '영천중 운동장',
   bounds: { minX: -19.3, maxX: 19.3, minZ: -13.2, maxZ: 12.9 },
   boxes: [
     { minX: -8.2, maxX: 19.6, minZ: -14, maxZ: -10.4 }, // 본관
@@ -139,12 +139,12 @@ export const FIELD: SceneLayout = {
     { x: 15.8, z: 12.9, r: 0.6 }
   ],
   spawn: [12.2, 10.0],
-  door: { x: -12.2, z: -5.95, r: 0.85, label: '체육관', to: 'gym', arrive: [-11.4, 7] }
+  door: { x: -12.2, z: -5.95, r: 0.85, label: '탁마관', to: 'gym', arrive: [-11.4, 7] }
 };
 
 export const GYM: SceneLayout = {
   id: 'gym',
-  title: '실내 체육관',
+  title: '탁마관',
   bounds: { minX: -13.3, maxX: 13.3, minZ: -8.55, maxZ: 8.7 },
   boxes: [
     { minX: 6.0, maxX: 8.0, minZ: 3.6, maxZ: 4.8 }, // 탁구대 1
@@ -204,19 +204,19 @@ export const STATIONS: Station[] = [
     npcs: ['coach'],
     badge: '마음 체크 배지',
     skill: '자기존중감',
-    todo: '정문 앞 체육 선생님과 인사하기'
+    todo: '정문 앞 김진균 선생님과 인사하기'
   },
   {
     stage: 1,
     title: '6초 쿨다운 존',
-    place: '체육관 매트',
+    place: '탁마관 매트',
     scene: 'gym',
     x: -7.6,
     z: 4.3,
     npcs: ['doyun'],
     badge: '쿨다운 배지',
     skill: '감정조절',
-    todo: '체육관 매트의 도윤이와 숨 고르기'
+    todo: '탁마관 매트의 도윤이와 숨 고르기'
   },
   {
     stage: 2,
@@ -245,14 +245,14 @@ export const STATIONS: Station[] = [
   {
     stage: 4,
     title: '어울림 시상대',
-    place: '체육관 무대',
+    place: '탁마관 무대',
     scene: 'gym',
     x: 0,
     z: -6.3,
     npcs: ['coach'],
     badge: '',
     skill: '',
-    todo: '체육관 무대 시상식에 가기'
+    todo: '탁마관 무대 시상식에 가기'
   }
 ];
 
@@ -318,7 +318,7 @@ const enter = (stage: number): DialogueAction => ({ type: 'enter', stage });
 const goto = (to: string): DialogueAction => ({ type: 'next', to });
 
 export const TUTORIAL = (ctx: DialogueContext): DialogueLine[] => [
-  { speaker: 'coach', expr: 'happy', text: `${ctx.name}, [[어울림 운동장]]에 온 걸 환영해! 마음 체크인도 잘했어.` },
+  { speaker: 'coach', expr: 'happy', text: `${ctx.name}, [[영천중 운동장]]에 온 걸 환영해! 체육 맡은 [[김진균 선생님]]이야. 마음 체크인도 잘했어.` },
   {
     speaker: 'coach',
     expr: 'happy',
@@ -327,12 +327,12 @@ export const TUTORIAL = (ctx: DialogueContext): DialogueLine[] => [
   {
     speaker: 'coach',
     expr: 'neutral',
-    text: '오늘 목표는 친구들의 고민을 함께 풀고 [[배지 4개]]를 모으는 거야. 다 모으면 체육관 무대에서 시상식이 열려!'
+    text: '오늘 목표는 친구들의 고민을 함께 풀고 [[배지 4개]]를 모으는 거야. 다 모으면 [[탁마관]] 무대에서 시상식이 열려!'
   },
   {
     speaker: 'coach',
     expr: 'worried',
-    text: '첫 번째 친구 도윤이는 [[체육관 매트]]에 앉아 있어. 피구를 하다가 잔뜩 화가 났대. 가 볼래?',
+    text: '첫 번째 친구 도윤이는 [[탁마관 매트]]에 앉아 있어. 피구를 하다가 잔뜩 화가 났대. 가 볼래?',
     choices: [
       { label: '네, 가 볼게요!', action: { type: 'guide' } },
       { label: '운동장부터 둘러볼래요', action: close }
@@ -363,7 +363,7 @@ export const stationDialogue = (stage: number, state: StationState, ctx: Dialogu
           expr: 'neutral',
           text:
             ctx.current >= 4
-              ? '배지 네 개를 다 모았구나! [[체육관 무대]]로 가 봐. 다들 기다리고 있어.'
+              ? '배지 네 개를 다 모았구나! [[탁마관 무대]]로 가 봐. 다들 기다리고 있어.'
               : `[[${t.place}]]로 가 봐. ${t.todo.replace(/^.*?의 |^.*? /, '')}! 위쪽 [[바로 가기]]를 누르면 알아서 걸어가.`,
           choices: [
             { label: '바로 데려다주세요', action: { type: 'guide' } },
@@ -428,7 +428,7 @@ export const stationDialogue = (stage: number, state: StationState, ctx: Dialogu
           {
             speaker: 'junseo',
             expr: 'worried',
-            text: '(작은 목소리로) 먼저 [[체육관에 있는 도윤이]]부터 도와줘. 걔가 더 급해 보였어.',
+            text: '(작은 목소리로) 먼저 [[탁마관에 있는 도윤이]]부터 도와줘. 걔가 더 급해 보였어.',
             then: close
           }
         ];

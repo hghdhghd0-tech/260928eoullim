@@ -24,6 +24,21 @@ export type CharacterPose = 'stand' | 'sit' | 'bench';
 
 /* ---------- 공용 도형·재질 ---------- */
 
+// 헤드셋 마이크: 왼쪽 귀에서 턱선을 따라 입 옆까지(얼굴을 가로지르지 않게)
+const MIC = (() => {
+  const a = new THREE.Vector3(-0.4, -0.05, 0.05);
+  const b = new THREE.Vector3(-0.22, -0.26, 0.29);
+  const d = b.clone().sub(a);
+  const rot = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize()));
+  const mid = a.clone().add(b).multiplyScalar(0.5);
+  return {
+    mid: [mid.x, mid.y, mid.z] as [number, number, number],
+    tip: [b.x, b.y, b.z] as [number, number, number],
+    rot: [rot.x, rot.y, rot.z] as [number, number, number],
+    len: d.length()
+  };
+})();
+
 const G = {
   shoe: new THREE.BoxGeometry(0.17, 0.11, 0.3),
   sole: new THREE.BoxGeometry(0.18, 0.04, 0.31),
@@ -66,7 +81,13 @@ const G = {
   paddle: new THREE.CylinderGeometry(0.1, 0.1, 0.02, 18),
   handle: new THREE.BoxGeometry(0.035, 0.12, 0.03),
   whistle: new THREE.BoxGeometry(0.06, 0.035, 0.08),
-  cord: new THREE.TorusGeometry(0.15, 0.008, 4, 18)
+  cord: new THREE.TorusGeometry(0.15, 0.008, 4, 18),
+  phone: new THREE.BoxGeometry(0.1, 0.18, 0.022),
+  phoneScreen: new THREE.PlaneGeometry(0.085, 0.155),
+  band: new THREE.TorusGeometry(0.385, 0.03, 6, 22, Math.PI),
+  cup: new THREE.CylinderGeometry(0.105, 0.105, 0.08, 16),
+  mic: new THREE.CylinderGeometry(0.012, 0.012, 0.3, 6),
+  micTip: new THREE.SphereGeometry(0.03, 8, 6)
 };
 
 // 머리 위 삐죽 머리카락 다발: 머리 둘레의 한 점에서 뒤쪽으로 쓸리게
@@ -186,13 +207,17 @@ export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutra
         armR.current.rotation.set(-1.0, 0, 0.25);
       } else if (pose === 'bench') {
         armL.current.rotation.set(-0.5, 0, -0.18);
-        armR.current.rotation.set(-0.5, 0, 0.18);
+        // 휴대폰을 든 친구는 앉아서도 화면을 눈앞에 들고 봄
+        if (look.prop === 'phone') armR.current.rotation.set(-1.25, 0, -0.3);
+        else armR.current.rotation.set(-0.5, 0, 0.18);
       } else {
         const idle = Math.sin(t * 1.6 + seed) * 0.04;
+        // 휴대폰을 든 친구는 오른팔을 앞으로 들어 화면을 봄
+        const holdPhone = look.prop === 'phone' && !walking;
         armL.current.rotation.x = THREE.MathUtils.lerp(armL.current.rotation.x, -swing * 0.9, 0.4);
-        armR.current.rotation.x = THREE.MathUtils.lerp(armR.current.rotation.x, swing * 0.9, 0.4);
+        armR.current.rotation.x = THREE.MathUtils.lerp(armR.current.rotation.x, holdPhone ? -1.2 : swing * 0.9, holdPhone ? 0.2 : 0.4);
         armL.current.rotation.z = THREE.MathUtils.lerp(armL.current.rotation.z, -0.14 - idle - mo.breath * 0.12, 0.2);
-        armR.current.rotation.z = THREE.MathUtils.lerp(armR.current.rotation.z, 0.14 + idle + mo.breath * 0.12, 0.2);
+        armR.current.rotation.z = THREE.MathUtils.lerp(armR.current.rotation.z, holdPhone ? -0.32 : 0.14 + idle + mo.breath * 0.12, 0.2);
         armL.current.rotation.y = 0;
         armR.current.rotation.y = 0;
       }
@@ -318,6 +343,12 @@ export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutra
       <mesh geometry={G.arm} material={suit} position={[0, -0.27, 0]} castShadow />
       <mesh geometry={G.armStripe} material={stripe} position={[side * 0.078, -0.25, 0]} />
       <mesh geometry={G.hand} material={skin} position={[0, -0.56, 0]} />
+      {side === 1 && look.prop === 'phone' && (
+        <group position={[0, -0.63, 0.02]} rotation={[0.6, 0, 0]}>
+          <mesh geometry={G.phone} material={mat('#111827', { roughness: 0.3 })} />
+          <mesh geometry={G.phoneScreen} material={mat('#93C5FD', { emissive: '#60A5FA', emissiveIntensity: 0.5 })} position={[0, 0, -0.012]} rotation={[0, Math.PI, 0]} />
+        </group>
+      )}
       {side === 1 && look.prop === 'paddle' && (
         <group position={[0.02, -0.66, 0.06]} rotation={[0.3, 0, 0]}>
           <mesh geometry={G.handle} material={mat('#B45309')} />
@@ -375,6 +406,19 @@ export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutra
           <mesh geometry={G.head} material={skin} scale={[1, 1.02, 0.97]} castShadow />
           <mesh geometry={G.ear} material={skin} position={[-0.345, -0.02, 0]} scale={[0.6, 1, 0.8]} />
           <mesh geometry={G.ear} material={skin} position={[0.345, -0.02, 0]} scale={[0.6, 1, 0.8]} />
+          {look.prop === 'headset' && (
+            <group>
+              <mesh geometry={G.band} material={mat('#1F2937', { roughness: 0.4 })} position={[0, 0.02, -0.02]} />
+              {[-1, 1].map((sx) => (
+                <mesh key={sx} geometry={G.cup} material={mat('#1F2937', { roughness: 0.4 })} position={[sx * 0.37, -0.01, 0]} rotation={[0, 0, Math.PI / 2]} />
+              ))}
+              {[-1, 1].map((sx) => (
+                <mesh key={'r' + sx} geometry={G.cup} material={mat('#22D3EE', { emissive: '#22D3EE', emissiveIntensity: 0.6 })} position={[sx * 0.415, -0.01, 0]} rotation={[0, 0, Math.PI / 2]} scale={[0.7, 0.12, 0.7]} />
+              ))}
+              <mesh geometry={G.mic} material={mat('#1F2937')} position={MIC.mid} rotation={MIC.rot} scale={[1, MIC.len / 0.3, 1]} />
+              <mesh geometry={G.micTip} material={mat('#22D3EE', { emissive: '#22D3EE', emissiveIntensity: 0.5 })} position={MIC.tip} />
+            </group>
+          )}
           {hairStyle()}
           {eyes()}
           {brows()}

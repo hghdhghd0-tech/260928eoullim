@@ -14,15 +14,8 @@ import { StageMap } from './components/StageMap';
 // 입체 운동장은 three.js가 커서 지도를 열 때만 내려받음
 const PlaygroundWorld = lazy(() => import('./world/PlaygroundWorld'));
 
-const supportsWebGL = (() => {
-  try {
-    const c = document.createElement('canvas');
-    return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
-  } catch {
-    return false;
-  }
-})();
 import { sound } from './utils/sound';
+import { supportsWebGL } from './utils/webgl';
 import { CHECK_IN_BONUS } from './utils/scoring';
 import { User, ShieldAlert, Swords, MessageSquareShare, Award, BookOpen, Check, Map as MapIcon } from 'lucide-react';
 
@@ -397,8 +390,8 @@ export default function App() {
         )}
       </main>
 
-      {/* Floating Reflection Journal Quick Button (Stages 1~5) */}
-      {student && (
+      {/* Floating Reflection Journal Quick Button (Stages 1~5). 게임 화면(지도, 갈등 퀘스트)은 화면을 가리지 않도록 위쪽 메뉴의 성찰 일지만 씀 */}
+      {student && stage !== 'scenarios' && stage !== 'map' && (
         <button
           type="button"
           onClick={() => {

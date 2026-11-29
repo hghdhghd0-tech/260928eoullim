@@ -52,9 +52,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 중1 어울림 1차시
               </span>
             </div>
-            <p className="text-xs text-slate-400 hidden xl:block whitespace-nowrap">
-              상호존중 교과 연계 역량 강화 게임
-            </p>
+            <p className="text-xs text-slate-400 whitespace-nowrap">영천중학교 1학년 체육 · 어울림 수업</p>
           </div>
         </div>
 

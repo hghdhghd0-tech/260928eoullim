@@ -80,11 +80,18 @@ const Walls: React.FC = () => {
   const banner = useCanvasTexture(1024, 112, (ctx) => {
     ctx.fillStyle = '#9F2B3A';
     ctx.fillRect(0, 0, 1024, 112);
-    ctx.fillStyle = '#FDE68A';
-    ctx.font = `900 70px ${FONT}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.fillRect(0, 8, 1024, 4);
+    ctx.fillRect(0, 100, 1024, 4);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('어울림 한마당', 512, 60);
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = `900 74px ${FONT}`;
+    ctx.fillText('탁 마 관', 512, 60);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `800 36px ${FONT}`;
+    ctx.fillText('영천중학교', 170, 60);
+    ctx.fillText('어울림 한마당', 854, 60);
   });
   const screen = useCanvasTexture(512, 300, (ctx) => {
     ctx.fillStyle = '#FFFFFF';
