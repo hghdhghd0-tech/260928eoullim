@@ -111,7 +111,7 @@ export const QuestDialogue: React.FC<Props> = ({ line, lineKey, choices, onNext,
             initial={{ scale: 0.5, y: 10, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
             transition={{ type: 'spring', stiffness: 460, damping: 20 }}
-            className="absolute -top-8 left-5 sm:left-7 w-14 h-14 rounded-full object-cover bg-white shadow-lg"
+            className="absolute -top-10 left-5 sm:left-7 w-14 h-14 rounded-full object-cover bg-white shadow-lg"
             style={{ boxShadow: `0 0 0 3px #fff, 0 0 0 6px ${line.tag}, 0 10px 20px -6px rgba(0,0,0,0.35)` }}
           />
         )}
