@@ -480,7 +480,7 @@ const PhoneChat: React.FC<{ line: string; deleted: boolean }> = ({ line, deleted
     initial={{ opacity: 0, x: 30, rotate: 6 }}
     animate={{ opacity: 1, x: 0, rotate: 3 }}
     transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-    className="absolute right-4 top-16 z-20 w-[210px] sm:w-[230px] rounded-[30px] bg-slate-900 p-2 shadow-2xl shadow-slate-900/40 pointer-events-none"
+    className="absolute right-4 top-[60px] z-20 w-[200px] sm:w-[220px] rounded-[30px] bg-slate-900 p-2 shadow-2xl shadow-slate-900/40 pointer-events-none"
   >
     <div className="rounded-[24px] bg-[#B8CCE0] overflow-hidden">
       <div className="px-3 py-2 bg-white/70 text-[11px] font-black text-slate-800 flex justify-between">
@@ -489,7 +489,7 @@ const PhoneChat: React.FC<{ line: string; deleted: boolean }> = ({ line, deleted
       </div>
       <div className="p-2.5 space-y-1.5 text-[11px] font-semibold">
         <div className="w-[70%] rounded-xl bg-white p-1.5">
-          <div className={`h-16 rounded-lg flex items-center justify-center text-[10px] font-bold ${deleted ? 'bg-slate-100 text-slate-400' : 'bg-slate-300 text-slate-600 blur-[0.5px]'}`}>
+          <div className={`h-12 rounded-lg flex items-center justify-center text-[10px] font-bold ${deleted ? 'bg-slate-100 text-slate-400' : 'bg-slate-300 text-slate-600 blur-[0.5px]'}`}>
             {deleted ? '삭제된 사진입니다' : '📷 넘어지는 사진'}
           </div>
         </div>

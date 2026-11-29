@@ -58,7 +58,18 @@ const drawFloor = (ctx: CanvasRenderingContext2D) => {
   ctx.stroke();
   ctx.beginPath();
   ctx.arc(X(0), Z(cz), 1.8 * PX, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(159,43,58,0.16)';
+  ctx.fill();
   ctx.stroke();
+  // 가운데 원 안 체육관 이름(코트 로고처럼)
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(159,43,58,0.78)';
+  ctx.font = `900 ${0.78 * PX}px ${FONT}`;
+  ctx.fillText('탁마관', X(0), Z(cz) - 0.12 * PX);
+  ctx.fillStyle = 'rgba(159,43,58,0.6)';
+  ctx.font = `800 ${0.3 * PX}px ${FONT}`;
+  ctx.fillText('영천중학교', X(0), Z(cz) + 0.62 * PX);
   [-1, 1].forEach((s) => {
     const edge = s * 12.6;
     const ft = s * 8.0;

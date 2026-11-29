@@ -634,14 +634,14 @@ const GymSet: React.FC = () => {
   return (
     <group>
       <Floor map={floor} edge="#B8875A" />
-      <group position={[-3.75, 0, -2.7]} rotation={[0, 0.38, 0]}>
-        <mesh position={[0, 1.42, 0]} castShadow>
-          <planeGeometry args={[0.82, 2.05]} />
+      <group position={[-3.5, 0, -3.5]} rotation={[0, 0.38, 0]}>
+        <mesh position={[0, 1.2, 0]} castShadow>
+          <planeGeometry args={[0.8, 2.0]} />
           <meshBasicMaterial map={stand} toneMapped={false} side={THREE.DoubleSide} />
         </mesh>
         {[-0.43, 0.43].map((x) => (
-          <mesh key={x} material={pole} position={[x, 1.25, -0.01]}>
-            <cylinderGeometry args={[0.025, 0.025, 2.5, 8]} />
+          <mesh key={x} material={pole} position={[x, 1.15, -0.01]}>
+            <cylinderGeometry args={[0.025, 0.025, 2.3, 8]} />
           </mesh>
         ))}
         <mesh material={pole} position={[0, 0.03, 0]}>
