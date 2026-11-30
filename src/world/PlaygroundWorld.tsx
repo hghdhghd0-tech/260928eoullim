@@ -19,6 +19,7 @@ import {
   DialogueLine,
   Expression,
   extraDialogue,
+  FIELD_TREES,
   NpcPlacement,
   npcPlacements,
   PLAYER_LOOK,
@@ -1878,12 +1879,10 @@ const Runtime: React.FC<{
       const mx0 = (w.pos.x + a.x) / 2;
       const mz0 = (w.pos.z + a.z) / 2;
       const distC = 6.4 * k;
-      const side = (sgn: number) => {
-        let sx = -uz * sgn + ux * 0.35;
-        let sz = ux * sgn + uz * 0.35 + 0.45;
-        const sl = Math.hypot(sx, sz) || 1;
-        sx /= sl;
-        sz /= sl;
+      const score = (sx0: number, sz0: number) => {
+        const sl = Math.hypot(sx0, sz0) || 1;
+        const sx = sx0 / sl;
+        const sz = sz0 / sl;
         const camX = mx0 + sx * distC;
         const camZ = mz0 + sz * distC;
         let occ = 0;
@@ -1902,11 +1901,34 @@ const Runtime: React.FC<{
           if (lat < 1.1) occ += 1;
           else if (lat < 1.9) occ += 0.5;
         }
+        // 운동장 나무가 두 사람을 가리면 감점(나무 줄 옆 배드민턴 코트처럼)
+        if (w.scene === 'field') {
+          for (const tr of FIELD_TREES) {
+            const vx = mx0 - camX;
+            const vz = mz0 - camZ;
+            const t = clamp(((tr.x - camX) * vx + (tr.z - camZ) * vz) / (vx * vx + vz * vz), 0, 0.9);
+            const lat = Math.hypot(tr.x - (camX + vx * t), tr.z - (camZ + vz * t));
+            if (lat < 1.25 * tr.s + 0.35) occ += 1.5;
+          }
+        }
         return { sx, sz, occ };
       };
+      const side = (sgn: number) => score(-uz * sgn + ux * 0.35, ux * sgn + uz * 0.35 + 0.45);
       const s1 = side(1);
       const s2 = side(-1);
-      const pick = s1.occ !== s2.occ ? (s1.occ < s2.occ ? s1 : s2) : s1.sz >= s2.sz ? s1 : s2;
+      let pick = s1.occ !== s2.occ ? (s1.occ < s2.occ ? s1 : s2) : s1.sz >= s2.sz ? s1 : s2;
+      // 양옆이 모두 가리면 북쪽(운동장 쪽)·대각선에서도 찾아봄. 한 사람이 다른 사람을 가리는 방향일수록 감점
+      if (pick.occ > 0) {
+        for (const [dx, dz] of [
+          [0, -1],
+          [0.75, -0.66],
+          [-0.75, -0.66]
+        ]) {
+          const c = score(dx, dz);
+          const along = Math.abs(ux * c.sx + uz * c.sz);
+          if (c.occ + 0.5 + along * 2 < pick.occ) pick = c;
+        }
+      }
       const cx = pick.sx;
       const cz = pick.sz;
       const my = (w.pos.y + a.y) / 2;

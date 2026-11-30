@@ -241,11 +241,11 @@ export const BadmintonRig: React.FC<RigProps> = ({ world, game, active, idle, ju
       const r = w.npcRot[idle.id] ?? idle.facing;
       const fx = Math.sin(r);
       const fz = Math.cos(r);
-      // 라켓을 든 손(왼쪽 팔) 앞
-      const bx = idle.x + fx * 0.75 - Math.cos(r) * 0.3;
-      const bz = idle.z + fz * 0.75 + Math.sin(r) * 0.3;
+      // 앞으로 내민 라켓 머리 위(라켓을 든 왼팔 쪽)
+      const bx = idle.x + fx * 1.0 - Math.cos(r) * 0.42;
+      const bz = idle.z + fz * 1.0 + Math.sin(r) * 0.42;
       const ph = t * 2.5;
-      const y = 1.15 + Math.abs(Math.sin(ph)) * 1.2;
+      const y = 0.95 + Math.abs(Math.sin(ph)) * 1.15;
       const vy = Math.cos(ph) * Math.sign(Math.sin(ph));
       sg.position.set(bx, y, bz);
       tmp.dir.set(0, vy >= 0 ? 1 : -1, 0);
