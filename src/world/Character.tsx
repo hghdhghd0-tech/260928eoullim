@@ -17,9 +17,21 @@ export interface Motion {
   cheer: boolean;
   hopAt: number; // 이 시각(초)에 폴짝
   anger: number; // 0~1, 화난 정도(머리 위 김)
+  swingAt: number; // 이 시각(초)에 라켓 휘두르기(배드민턴)
 }
 
-export const makeMotion = (): Motion => ({ walking: false, speed: 0, breath: 0, cheer: false, hopAt: -10, anger: 0 });
+export const makeMotion = (): Motion => ({ walking: false, speed: 0, breath: 0, cheer: false, hopAt: -10, anger: 0, swingAt: -10 });
+
+// 라켓 스윙: 머리 위로 번쩍 들었다가(0.05초) 앞으로 휘두르고(0.2초) 제자리로
+export const SWING_TIME = 0.42;
+const swingAngle = (st: number, rest: number) => {
+  if (st < 0.05) return THREE.MathUtils.lerp(rest, -3.35, st / 0.05);
+  if (st < 0.2) {
+    const k = (st - 0.05) / 0.15;
+    return THREE.MathUtils.lerp(-3.35, -0.35, k * k * (3 - 2 * k));
+  }
+  return THREE.MathUtils.lerp(-0.35, rest, Math.min(1, (st - 0.2) / 0.22));
+};
 
 export type CharacterPose = 'stand' | 'sit' | 'bench';
 
@@ -95,7 +107,12 @@ const G = {
   band: new THREE.TorusGeometry(0.385, 0.03, 6, 22, Math.PI),
   cup: new THREE.CylinderGeometry(0.105, 0.105, 0.08, 16),
   mic: new THREE.CylinderGeometry(0.012, 0.012, 0.3, 6),
-  micTip: new THREE.SphereGeometry(0.03, 8, 6)
+  micTip: new THREE.SphereGeometry(0.03, 8, 6),
+  // 배드민턴 라켓(손잡이·샤프트·타원 머리·줄)
+  grip: new THREE.CylinderGeometry(0.032, 0.028, 0.22, 8),
+  shaft: new THREE.CylinderGeometry(0.01, 0.01, 0.3, 6),
+  rim: new THREE.TorusGeometry(0.15, 0.016, 6, 26),
+  strings: new THREE.CircleGeometry(0.15, 24)
 };
 
 // 머리 위 삐죽 머리카락 다발: 머리 둘레의 한 점에서 뒤쪽으로 쓸리게
@@ -186,6 +203,7 @@ const EYE_N = Math.asin(EYE_X / 0.36);
 
 const WHITE = '#F8FAFC';
 const INK = '#16161D';
+const RACKET_STRINGS = new THREE.MeshStandardMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.45, side: THREE.DoubleSide, roughness: 0.8 });
 
 interface CharacterProps {
   look: Look;
@@ -268,9 +286,18 @@ export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutra
         const idle = Math.sin(t * 1.6 + seed) * 0.04;
         // 휴대폰을 든 친구는 오른팔을 앞으로 들어 화면을 봄
         const holdPhone = look.prop === 'phone' && !walking;
-        armL.current.rotation.x = THREE.MathUtils.lerp(armL.current.rotation.x, -swing * 0.9, 0.4);
+        const racket = look.prop === 'racket';
+        const st = t - mo.swingAt;
+        if (racket && st >= 0 && st < SWING_TIME) {
+          armL.current.rotation.x = swingAngle(st, -1.05);
+          armL.current.rotation.z = -0.3;
+        } else if (racket) {
+          // 라켓을 앞으로 들고 준비 자세
+          armL.current.rotation.x = THREE.MathUtils.lerp(armL.current.rotation.x, -1.05 - swing * 0.2, 0.3);
+          armL.current.rotation.z = THREE.MathUtils.lerp(armL.current.rotation.z, -0.3 - idle, 0.2);
+        } else armL.current.rotation.x = THREE.MathUtils.lerp(armL.current.rotation.x, -swing * 0.9, 0.4);
         armR.current.rotation.x = THREE.MathUtils.lerp(armR.current.rotation.x, holdPhone ? -1.2 : swing * 0.9, holdPhone ? 0.2 : 0.4);
-        armL.current.rotation.z = THREE.MathUtils.lerp(armL.current.rotation.z, -0.14 - idle - mo.breath * 0.12, 0.2);
+        if (!racket) armL.current.rotation.z = THREE.MathUtils.lerp(armL.current.rotation.z, -0.14 - idle - mo.breath * 0.12, 0.2);
         armR.current.rotation.z = THREE.MathUtils.lerp(armR.current.rotation.z, holdPhone ? -0.32 : 0.14 + idle + mo.breath * 0.12, 0.2);
         armL.current.rotation.y = 0;
         armR.current.rotation.y = 0;
@@ -412,6 +439,16 @@ export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutra
         <group position={[0, -0.63, 0.02]} rotation={[0.6, 0, 0]}>
           <mesh geometry={G.phone} material={mat('#111827', { roughness: 0.3 })} />
           <mesh geometry={G.phoneScreen} material={mat('#93C5FD', { emissive: '#60A5FA', emissiveIntensity: 0.5 })} position={[0, 0, -0.012]} rotation={[0, Math.PI, 0]} />
+        </group>
+      )}
+      {side === -1 && look.prop === 'racket' && (
+        <group position={[0, -0.6, 0.02]}>
+          <mesh geometry={G.grip} material={mat('#1F2937')} position={[0, -0.08, 0]} />
+          <mesh geometry={G.shaft} material={mat('#CBD5E1', { metalness: 0.4, roughness: 0.35 })} position={[0, -0.34, 0]} />
+          <group position={[0, -0.68, 0]} scale={[1, 1.3, 1]}>
+            <mesh geometry={G.rim} material={mat('#F97316', { roughness: 0.4 })} castShadow />
+            <mesh geometry={G.strings} material={RACKET_STRINGS} />
+          </group>
         </group>
       )}
       {side === 1 && look.prop === 'paddle' && (

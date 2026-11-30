@@ -16,7 +16,7 @@ export interface Look {
   hair: string;
   hairStyle: HairStyle;
   teacher?: boolean;
-  prop?: 'ball' | 'towel' | 'paddle' | 'whistle' | 'phone' | 'headset';
+  prop?: 'ball' | 'towel' | 'paddle' | 'whistle' | 'phone' | 'headset' | 'racket';
 }
 
 export interface Speaker {
@@ -80,6 +80,11 @@ export const SPEAKERS: Record<string, Speaker> = {
     tag: '#7C3AED',
     look: { suit: '#5B3E96', skin: '#FFD7B5', hair: '#292524', hairStyle: 'side', prop: 'paddle' }
   },
+  minho: {
+    name: '민호',
+    tag: '#E11D48',
+    look: { suit: '#B42335', skin: '#FBD3B0', hair: '#17171C', hairStyle: 'spiky', prop: 'racket' }
+  },
   sign: { name: '안내판', tag: '#64748B' },
   me: { name: '나', tag: '#10B981' }
 };
@@ -110,6 +115,9 @@ export interface SceneLayout {
   raised?: { box: Box; height: number }[];
 }
 
+// 트랙 아래 잔디밭 배드민턴 코트(쉬는 시간 이벤트). 네트는 x = netX에 z 방향으로 걸림
+export const COURT = { netX: 0.4, cz: 9.4, half: 4.0, halfW: 1.1, netH: 1.55 };
+
 // 운동장 나무 위치(충돌 판정도 같이 씀). 영천중학교 항공사진처럼 도로 쪽(앞)과 오른쪽에 나무 줄
 export const FIELD_TREES: { x: number; z: number; s: number; kind: 'round' | 'pine' | 'autumn' | 'yellow' }[] = [
   { x: -19.0, z: -4.8, s: 1.15, kind: 'pine' },
@@ -137,7 +145,8 @@ export const FIELD: SceneLayout = {
     { minX: -8.6, maxX: -7.5, minZ: -0.5, maxZ: 2.1 }, // 왼쪽 골대
     { minX: 14.5, maxX: 15.6, minZ: -0.5, maxZ: 2.1 }, // 오른쪽 골대
     { minX: 16.4, maxX: 18.9, minZ: 9.4, maxZ: 11.7 }, // 배움터 지킴이실
-    { minX: -11.0, maxX: -7.6, minZ: 9.0, maxZ: 13 } // 수석 전시대
+    { minX: -11.0, maxX: -7.6, minZ: 9.0, maxZ: 13 }, // 수석 전시대
+    { minX: COURT.netX - 0.08, maxX: COURT.netX + 0.08, minZ: COURT.cz - COURT.halfW - 0.15, maxZ: COURT.cz + COURT.halfW + 0.15 } // 배드민턴 네트
   ],
   circles: [
     ...FIELD_TREES.map((t) => ({ x: t.x, z: t.z, r: 0.55 * t.s + 0.1 })),
@@ -284,7 +293,9 @@ export const npcPlacements = (current: number): NpcPlacement[] => {
       ? { id: 'taemin', scene: 'gym', x: 3.4, z: -2.9, facing: -0.5 }
       : { id: 'taemin', scene: 'field', x: 6, z: -8.25, facing: 0, pose: 'bench' },
     { id: 'gunwoo', scene: 'field', x: -14.4, z: 3.2, facing: 0.5 },
-    { id: 'yuchan', scene: 'gym', x: 8.8, z: 6.3, facing: Math.PI }
+    { id: 'yuchan', scene: 'gym', x: 8.8, z: 6.3, facing: Math.PI },
+    // 배드민턴 코트 옆에서 혼자 셔틀콕을 튀기며 같이 칠 친구를 기다림(선택 이벤트)
+    { id: 'minho', scene: 'field', x: 3.3, z: 10.95, facing: 0.35 }
   ];
   return list;
 };
@@ -296,7 +307,8 @@ export type DialogueAction =
   | { type: 'close' }
   | { type: 'enter'; stage: number }
   | { type: 'breathe' }
-  | { type: 'guide' }; // 다음 목적지로 자동으로 걸어가기
+  | { type: 'guide' } // 길 안내 화살표를 크게 깜빡여 보여 주기(학생이 직접 걸어감)
+  | { type: 'badminton' }; // 민호와 배드민턴 미니게임 시작
 
 export interface DialogueChoice {
   label: string;
@@ -330,7 +342,7 @@ export const TUTORIAL = (ctx: DialogueContext): DialogueLine[] => [
   {
     speaker: 'coach',
     expr: 'happy',
-    text: '가고 싶은 곳을 [[톡 누르면]] 그쪽으로 걸어가. 머리 위에 [[느낌표(!)]]가 뜬 친구가 지금 도움이 필요한 친구야.'
+    text: '가고 싶은 곳을 [[톡 누르면]] 그쪽으로 걸어가. 왼쪽 아래 [[스틱]]을 누른 채 끌어도 돼. 머리 위에 [[느낌표(!)]]가 뜬 친구가 도움이 필요한 친구야.'
   },
   {
     speaker: 'coach',
@@ -340,7 +352,7 @@ export const TUTORIAL = (ctx: DialogueContext): DialogueLine[] => [
   {
     speaker: 'coach',
     expr: 'worried',
-    text: '첫 번째 친구 도윤이는 [[탁마관 매트]]에 앉아 있어. 피구를 하다가 잔뜩 화가 났대. 가 볼래?',
+    text: '첫 번째 친구 도윤이는 [[탁마관 매트]]에 앉아 있어. 축구를 하다가 잔뜩 화가 났대. 발밑의 [[노란 화살표]]를 따라가 볼래?',
     choices: [
       { label: '네, 가 볼게요!', action: { type: 'guide' } },
       { label: '운동장부터 둘러볼래요', action: close }
@@ -372,11 +384,8 @@ export const stationDialogue = (stage: number, state: StationState, ctx: Dialogu
           text:
             ctx.current >= 4
               ? '배지 네 개를 다 모았구나! [[탁마관 무대]]로 가 봐. 다들 기다리고 있어.'
-              : `[[${t.place}]]로 가 봐. ${t.todo.replace(/^.*?의 |^.*? /, '')}! 위쪽 [[바로 가기]]를 누르면 알아서 걸어가.`,
-          choices: [
-            { label: '바로 데려다주세요', action: { type: 'guide' } },
-            { label: '제가 걸어갈게요', action: close }
-          ]
+              : `[[${t.place}]]로 가 봐. ${t.todo.replace(/^.*?의 |^.*? /, '')}! 발밑의 [[노란 화살표]]가 가는 길을 알려 줄 거야.`,
+          choices: [{ label: '화살표 따라 가 볼게요!', action: { type: 'guide' } }]
         }
       ];
     }
@@ -410,7 +419,7 @@ export const stationDialogue = (stage: number, state: StationState, ctx: Dialogu
         ];
       }
       return [
-        { speaker: 'doyun', expr: 'angry', text: '아, 진짜 짜증 나! 피구 하다가 [[나 때문에]] 우리 팀이 졌어.' },
+        { speaker: 'doyun', expr: 'angry', text: '아, 진짜 짜증 나! 축구 하다가 [[나 때문에]] 우리 팀이 졌어.' },
         {
           speaker: 'doyun',
           expr: 'angry',
@@ -598,6 +607,36 @@ export const extraDialogue = (id: string, current: number): DialogueLine[] => {
   }
   return [];
 };
+
+/* ---------- 배드민턴 이벤트(선택) ---------- */
+
+// 수업 진행과 상관없이 심심할 때 들르는 친구. 이기기보다 '같이 오래 주고받기'가 목표
+export const badmintonIntro = (best: number): DialogueLine[] => [
+  best > 0
+    ? { speaker: 'minho', expr: 'happy', text: `또 왔구나! 지난번 우리 최고 랠리는 [[${best}번]]이었어. 오늘은 더 길게 이어 볼까?` }
+    : { speaker: 'minho', expr: 'happy', text: '혼자 셔틀콕 튀기기 심심했는데 잘 왔다! 나랑 [[배드민턴]] 칠래?' },
+  {
+    speaker: 'minho',
+    expr: 'calm',
+    text: '이기는 것보다 [[오래 주고받기]]가 목표야. 내가 받기 좋게 보내 줄게. 놓쳐도 괜찮아!',
+    choices: [
+      { label: '좋아, 같이 치자!', action: { type: 'badminton' } },
+      { label: '다음에 할게', action: close }
+    ]
+  }
+];
+
+export const badmintonOutro = (best: number, today: number): DialogueLine[] => [
+  today > 0
+    ? { speaker: 'minho', expr: 'happy', text: `재밌었다! 오늘 최고 랠리 [[${today}번]]. 실수해도 "괜찮아!" 하니까 [[다시 신나게]] 칠 수 있었지?` }
+    : { speaker: 'minho', expr: 'happy', text: '같이 쳐 줘서 고마워! 처음엔 다 어려워. 다음엔 [[한 번 더]] 이어 보자.' },
+  {
+    speaker: 'minho',
+    expr: 'calm',
+    text: best >= 10 ? '상대가 받기 좋게 보내 주면 랠리가 길어져. [[대화도 똑같아]]!' : '언제든 또 와. 혼자보다 [[같이]] 치는 게 훨씬 재밌으니까!',
+    then: close
+  }
+];
 
 export const AFTER_BREATH: DialogueLine[] = [
   { speaker: 'doyun', expr: 'calm', text: '어? 진짜 좀 가라앉았다. 가슴이 아까보다 [[덜 뜨거워]].' },

@@ -289,6 +289,32 @@ export const Ball: React.FC<{ x: number; z: number; color?: string; r?: number; 
   </mesh>
 );
 
+// 축구공: 흰 공 + 정이십면체 꼭짓점 12곳에 검은 오각형
+const SOCCER_DIRS = (() => {
+  const g = new THREE.IcosahedronGeometry(1, 0);
+  const p = g.attributes.position;
+  const seen = new Map<string, THREE.Vector3>();
+  for (let i = 0; i < p.count; i++) {
+    const v = new THREE.Vector3(p.getX(i), p.getY(i), p.getZ(i)).normalize();
+    seen.set(`${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`, v);
+  }
+  g.dispose();
+  return [...seen.values()].map((d) => ({ d, q: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d) }));
+})();
+
+export const SoccerBall: React.FC<{ x: number; z: number; r?: number; y?: number }> = ({ x, z, r = 0.2, y }) => (
+  <group position={[x, y ?? r, z]} rotation={[0.4, 0.7, 0]}>
+    <mesh material={M('#FFFFFF', { roughness: 0.55 })} castShadow>
+      <icosahedronGeometry args={[r, 1]} />
+    </mesh>
+    {SOCCER_DIRS.map(({ d, q }, i) => (
+      <mesh key={i} material={M('#1F2937', { roughness: 0.6 })} position={[d.x * r * 1.004, d.y * r * 1.004, d.z * r * 1.004]} quaternion={q}>
+        <circleGeometry args={[r * 0.36, 5]} />
+      </mesh>
+    ))}
+  </group>
+);
+
 /* ---------- 발밑 링·안내 빛기둥 ---------- */
 
 export const Beacon: React.FC<{ x: number; z: number; y?: number; color?: string }> = ({ x, z, y = 0, color = '#FBBF24' }) => {
