@@ -14,6 +14,8 @@ export interface QuestLine {
   speaker: string;
   tag: string;
   text: string;
+  /** 말하는 사람 얼굴 그림(지금은 '나'만) */
+  avatar?: string;
 }
 
 export interface QuestChoice {
@@ -100,12 +102,27 @@ export const QuestDialogue: React.FC<Props> = ({ line, lineKey, choices, onNext,
           choices ? 'px-5 pt-7 pb-4 sm:px-7 sm:pt-8 sm:pb-5' : 'px-6 pt-7 pb-8 sm:px-9 sm:pt-8 sm:pb-9 cursor-pointer'
         }`}
       >
+        {line.avatar && (
+          <motion.img
+            key={'av' + line.speaker + lineKey.split('|')[0]}
+            src={line.avatar}
+            alt=""
+            draggable={false}
+            initial={{ scale: 0.5, y: 10, opacity: 0 }}
+            animate={{ scale: 1, y: 0, opacity: 1 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 20 }}
+            className="absolute -top-10 left-5 sm:left-7 w-14 h-14 rounded-full object-cover bg-white shadow-lg"
+            style={{ boxShadow: `0 0 0 3px #fff, 0 0 0 6px ${line.tag}, 0 10px 20px -6px rgba(0,0,0,0.35)` }}
+          />
+        )}
         <motion.span
           key={line.speaker + lineKey.split('|')[0]}
           initial={{ scale: 0.6, rotate: -10, opacity: 0 }}
           animate={{ scale: 1, rotate: -4, opacity: 1 }}
           transition={{ type: 'spring', stiffness: 500, damping: 22 }}
-          className="absolute -top-4 left-6 sm:left-8 px-4 py-1.5 rounded-full text-white font-black text-[15px] shadow-md whitespace-nowrap"
+          className={`absolute -top-4 px-4 py-1.5 rounded-full text-white font-black text-[15px] shadow-md whitespace-nowrap ${
+            line.avatar ? 'left-[88px] sm:left-[96px]' : 'left-6 sm:left-8'
+          }`}
           style={{ background: line.tag }}
         >
           {line.speaker}

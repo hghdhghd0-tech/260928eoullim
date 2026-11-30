@@ -35,6 +35,7 @@ import { GymScene } from './scenes/GymScene';
 import { TapMarker } from './props';
 import { buildGrid, findPath, Grid } from './path';
 import { BreathingPanel, BreathState, DialogueBox, SuitPicker } from './ui';
+import { portraitFor } from './portraits';
 
 /*
  * 입체 운동장·체육관 탐험 화면
@@ -716,11 +717,20 @@ export default function PlaygroundWorld({
 
         {/* ---------- HUD ---------- */}
         <div data-hud className="absolute left-3 top-3 sm:left-4 sm:top-4 z-20 flex items-center gap-2.5 bg-white/90 backdrop-blur rounded-full shadow-md pl-1.5 pr-4 py-1.5">
-          <span
-            className="w-10 h-10 rounded-full text-white font-black flex items-center justify-center shrink-0 shadow-inner"
-            style={{ background: suit ?? SUIT_COLORS[0].color }}
-          >
-            {student.studentNumber}
+          <span className="relative w-10 h-10 shrink-0">
+            <img
+              src={portraitFor(suit)}
+              alt=""
+              draggable={false}
+              className="w-10 h-10 rounded-full object-cover bg-slate-100"
+              style={{ boxShadow: `0 0 0 2.5px ${suit ?? SUIT_COLORS[0].color}` }}
+            />
+            <span
+              className="absolute -bottom-1 -right-1.5 min-w-[20px] h-5 px-1 rounded-full text-white text-[11px] font-black flex items-center justify-center ring-2 ring-white"
+              style={{ background: suit ?? SUIT_COLORS[0].color }}
+            >
+              {student.studentNumber}
+            </span>
           </span>
           <span className="leading-tight min-w-0">
             <span className="block text-[11px] text-slate-400 font-bold">

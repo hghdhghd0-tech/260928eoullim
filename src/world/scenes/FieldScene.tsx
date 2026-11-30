@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { FIELD_TREES } from '../data';
 import { Beacon, Bush, Cloud, DioramaBase, Flowers, FONT, Hoop, M, Rock, roundRectPath, SoccerGoal, Tree, TrafficCone, useCanvasTexture } from '../props';
+import { drawEmblem, drawEmblemBadge } from '../schoolEmblem';
 
 /*
  * 입체 운동장 (영천중학교 배치를 게임 그림체로)
@@ -148,15 +149,10 @@ const MainBuilding: React.FC = () => {
     ctx.fillStyle = '#FFFFFF';
     roundRectPath(ctx, 4, 4, 1016, 152, 30);
     ctx.fill();
-    ctx.fillStyle = '#1E3A8A';
-    ctx.beginPath();
-    ctx.arc(90, 80, 52, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = `900 56px ${FONT}`;
+    // 영천중학교 교표
+    drawEmblem(ctx, 96, 80, 118);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('영', 90, 84);
     ctx.fillStyle = '#1E3A8A';
     ctx.font = `900 104px ${FONT}`;
     ctx.fillText('영천중학교', 580, 86);
@@ -301,11 +297,12 @@ const GymBuilding: React.FC = () => {
     ctx.fillStyle = '#1E3A8A';
     roundRectPath(ctx, 0, 0, 512, 128, 24);
     ctx.fill();
+    drawEmblemBadge(ctx, 66, 64, 44);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = `900 78px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('탁 마 관', 256, 68);
+    ctx.fillText('탁 마 관', 296, 68);
   });
   const roof = useMemo(() => {
     const s = new THREE.Shape();

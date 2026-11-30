@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Volume2, VolumeX, BookOpen, User, RotateCcw, HelpCircle, Shield, Lock } from 'lucide-react';
 import { sound } from '../utils/sound';
 import { StudentProfile } from '../types';
+import { SchoolEmblem } from './SchoolEmblem';
 
 // 이름을 비워 두면 '1학년 1반 1번'이 이름으로 저장되므로, 번호와 겹치면 이름은 생략
 export const displayName = (student: StudentProfile) =>
@@ -52,7 +53,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                 중1 어울림 1차시
               </span>
             </div>
-            <p className="text-xs text-slate-400 whitespace-nowrap">영천중학교 1학년 체육 · 어울림 수업</p>
+            <p className="text-xs text-slate-400 whitespace-nowrap flex items-center gap-1">
+              <SchoolEmblem className="w-3.5 h-3.5 shrink-0" />
+              영천중학교 1학년 체육 · 어울림 수업
+            </p>
           </div>
         </div>
 
