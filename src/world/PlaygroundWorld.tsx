@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import confetti from 'canvas-confetti';
 import { AnimatePresence, motion } from 'motion/react';
-import { Heart, Wind, Handshake, MessageCircle, Trophy, Maximize2, Minimize2, Map as MapIcon, Navigation, MessageSquare, Play, Hand, MousePointerClick } from 'lucide-react';
+import { Heart, Wind, Handshake, MessageCircle, Trophy, Maximize2, Minimize2, Map as MapIcon, Navigation2, MessageSquare, Play, Hand, MousePointerClick } from 'lucide-react';
 import { StudentProfile } from '../types';
 import { sound } from '../utils/sound';
 import { displayName } from '../components/Navbar';
@@ -12,11 +12,14 @@ import { Character, makeMotion, Motion } from './Character';
 import {
   AFTER_BREATH,
   AFTER_BREATH_AGAIN,
+  badmintonIntro,
+  badmintonOutro,
   DialogueAction,
   DialogueChoice,
   DialogueLine,
   Expression,
   extraDialogue,
+  FIELD_TREES,
   NpcPlacement,
   npcPlacements,
   PLAYER_LOOK,
@@ -36,22 +39,26 @@ import { TapMarker } from './props';
 import { buildGrid, findPath, Grid } from './path';
 import { BreathingPanel, BreathState, DialogueBox, SuitPicker } from './ui';
 import { portraitFor } from './portraits';
+import { BadmintonHud, BadmintonRig, MILESTONES, newGame, ShuttleIcon, type BActor, type BEvent, type BGame, type BUI } from './badminton';
 
 /*
  * 입체 운동장·체육관 탐험 화면
- * - 톡 누르면 그곳으로 걸어가고, 누른 채 끌면 조이스틱처럼 움직임(키보드 방향키도 됨)
+ * - 톡 누르면 그곳으로 걸어가고, 왼쪽 아래 가상 스틱(또는 화면 아무 데나 누른 채 끌기)으로 움직임(키보드 방향키도 됨)
  * - 친구에게 다가가면 아래쪽 둥근 말풍선으로 대화, 대화 끝에 스테이지 입장
  * - 체육관 매트에서 도윤이와 6초 숨 고르기
+ * - 다음 목적지는 발밑 노란 화살표·위쪽 나침반·빛기둥으로 안내(자동으로 데려가지 않음)
+ * - 트랙 아래 잔디밭에서 민호와 배드민턴 랠리(쉬는 시간 이벤트, 점수와 상관없음)
  */
 
 const BADGE_ICONS = [Heart, Wind, Handshake, MessageCircle];
 const POS_KEY = 'eoullim_world_pos';
 const SUIT_KEY = 'eoullim_world_suit';
 const TUTORIAL_KEY = 'eoullim_world_tutorial';
+const BADMINTON_KEY = 'eoullim_badminton_best';
 const PLAYER_R = 0.34;
 const MAX_SPEED = 5.4;
 
-type Mode = 'explore' | 'dialogue' | 'breathing' | 'fade' | 'banner';
+type Mode = 'explore' | 'dialogue' | 'breathing' | 'fade' | 'banner' | 'badminton';
 
 interface WorldState {
   scene: SceneId;
@@ -62,7 +69,6 @@ interface WorldState {
   path: { x: number; z: number }[] | null;
   pathKey: string;
   pendingTalk: string | null;
-  guide: number | null;
   joy: { active: boolean; x: number; y: number };
   keys: Set<string>;
   mode: Mode;
@@ -76,6 +82,10 @@ interface WorldState {
   doorLock: number;
   tap: { x: number; z: number; y: number; t: number };
   clock: number;
+  // 배드민턴: 내 스윙 시각, 놀이 중 친구 자리, 친구가 지금 보고 있는 방향
+  meSwing: number;
+  actors: Record<string, BActor | undefined>;
+  npcRot: Record<string, number>;
 }
 
 const safeGet = (k: string) => {
@@ -234,7 +244,6 @@ export default function PlaygroundWorld({
     path: null,
     pathKey: '',
     pendingTalk: null,
-    guide: null,
     joy: { active: false, x: 0, y: 0 },
     keys: new Set(),
     mode: initialCleared.current != null ? 'banner' : 'explore',
@@ -247,7 +256,10 @@ export default function PlaygroundWorld({
     near: null,
     doorLock: 0,
     tap: { x: 0, z: 0, y: 0, t: -10 },
-    clock: 0
+    clock: 0,
+    meSwing: -10,
+    actors: {},
+    npcRot: {}
   });
 
   const [scene, setScene] = useState<SceneId>(startScene);
@@ -266,6 +278,19 @@ export default function PlaygroundWorld({
   const [joyUI, setJoyUI] = useState<{ x: number; y: number; dx: number; dy: number } | null>(null);
   const [full, setFull] = useState(false);
   const [showHint, setShowHint] = useState(true);
+  // 길 안내: 나침반(위쪽 띠) DOM을 3D 루프에서 직접 갱신, 안내 받은 직후 화살표를 크게 깜빡임
+  const compassIcon = useRef<HTMLSpanElement>(null);
+  const compassText = useRef<HTMLSpanElement>(null);
+  const guideFlash = useRef(0);
+  // 배드민턴 이벤트
+  const game = useRef<BGame>(newGame(0));
+  const [bUI, setBUI] = useState<BUI>({ phase: 'intro', rally: 0, best: 0, ready: false, toast: null });
+  const [bubble, setBubble] = useState<{ text: string; key: number } | null>(null);
+  const todayBest = useRef(0);
+  // 시험용 빌드(--mode test)에서만 자동 시험을 위해 놀이 상태를 열어 둠(배포 빌드에서는 빠짐)
+  useEffect(() => {
+    if (import.meta.env.MODE === 'test') (window as unknown as { __bgame?: typeof game }).__bgame = game;
+  }, []);
   const breath = useRef<BreathState>({ value: 0, pressed: false, anger: 1 });
   const containerRef = useRef<HTMLDivElement>(null);
   const pointer = useRef<{ id: number; x: number; y: number; active: boolean } | null>(null);
@@ -289,7 +314,6 @@ export default function PlaygroundWorld({
       }
       w.target = null;
       w.pendingTalk = null;
-      w.guide = null;
       w.vel.set(0, 0);
       setDialogue({ lines, idx: 0, npcId, key: Date.now() });
       setMode('dialogue');
@@ -303,6 +327,10 @@ export default function PlaygroundWorld({
       sound.playClick();
       if (npcId === 'sign') {
         openDialogue(stationDialogue(4, 'locked', ctx), 'sign');
+        return;
+      }
+      if (npcId === 'minho') {
+        openDialogue(badmintonIntro(Number(safeGet(BADMINTON_KEY)) || 0), 'minho');
         return;
       }
       const st = stationOfNpc(npcId, current);
@@ -362,6 +390,135 @@ export default function PlaygroundWorld({
     openDialogue(current > 1 ? AFTER_BREATH_AGAIN : AFTER_BREATH, 'doyun');
   }, [breathDone, onBreathDone, placements, current, openDialogue]);
 
+  /* ---------- 배드민턴 이벤트 ---------- */
+
+  const startBadminton = useCallback(() => {
+    const w = world.current;
+    setDialogue(null);
+    w.talkWith = null;
+    setFade(true);
+    setMode('fade');
+    window.setTimeout(() => {
+      const best = Number(safeGet(BADMINTON_KEY)) || 0;
+      game.current = newGame(best);
+      todayBest.current = 0;
+      w.target = null;
+      w.pendingTalk = null;
+      w.joy = { active: false, x: 0, y: 0 };
+      w.keys.clear();
+      setBUI({ phase: 'intro', rally: 0, best, ready: false, toast: null });
+      setBubble(null);
+      setMode('badminton');
+      window.setTimeout(() => setFade(false), 80);
+    }, 300);
+  }, [setMode]);
+
+  const exitBadminton = useCallback(() => {
+    const w = world.current;
+    const g = game.current;
+    const today = Math.max(todayBest.current, g.rally);
+    const best = Math.max(Number(safeGet(BADMINTON_KEY)) || 0, g.best, today);
+    safeSet(BADMINTON_KEY, String(best));
+    sound.playClick();
+    setFade(true);
+    setMode('fade');
+    window.setTimeout(() => {
+      delete w.actors.minho;
+      w.meSwing = -10;
+      w.joy = { active: false, x: 0, y: 0 };
+      w.keys.clear();
+      // 민호 오른쪽 옆에 나란히: 대화 카메라가 트랙 쪽에서 두 사람을 비춤(나무에 가리지 않게)
+      const m = placements.find((p) => p.id === 'minho');
+      if (m) w.pos.set(m.x + 1.45, 0, m.z - 0.15);
+      w.vel.set(0, 0);
+      w.snapCam = true;
+      w.cheerUntil.minho = performance.now() + 1400;
+      setBubble(null);
+      openDialogue(badmintonOutro(best, today), 'minho');
+      window.setTimeout(() => setFade(false), 80);
+    }, 300);
+  }, [placements, openDialogue, setMode]);
+
+  const toastTimer = useRef(0);
+  const bubbleTimer = useRef(0);
+  const showToast = useCallback((text: string, big = false) => {
+    window.clearTimeout(toastTimer.current);
+    setBUI((u) => ({ ...u, toast: { text, key: Date.now(), big } }));
+    toastTimer.current = window.setTimeout(() => setBUI((u) => ({ ...u, toast: null })), big ? 1700 : 1100);
+  }, []);
+  const say = useCallback((text: string) => {
+    window.clearTimeout(bubbleTimer.current);
+    setBubble({ text, key: Date.now() });
+    bubbleTimer.current = window.setTimeout(() => setBubble(null), 2200);
+  }, []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(toastTimer.current);
+      window.clearTimeout(bubbleTimer.current);
+    },
+    []
+  );
+
+  // 안내 카드에서 [시작!](또는 스페이스)
+  const beginRally = useCallback(() => {
+    if (game.current.phase !== 'intro') return;
+    sound.playClick();
+    game.current.phase = 'serve';
+    setBUI((u) => ({ ...u, phase: 'serve' }));
+    say('내가 받기 좋게 보내 줄게!');
+  }, [say]);
+
+  const onBadmintonEvent = useCallback(
+    (e: BEvent) => {
+      const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)];
+      switch (e.type) {
+        case 'ready':
+          setBUI((u) => ({ ...u, ready: e.ready }));
+          break;
+        case 'phase':
+          setBUI((u) => ({ ...u, phase: e.phase, rally: e.phase === 'serve' ? 0 : u.rally }));
+          break;
+        case 'hit': {
+          sound.playClick();
+          todayBest.current = Math.max(todayBest.current, e.rally);
+          setBUI((u) => ({ ...u, rally: e.rally, best: Math.max(u.best, e.rally) }));
+          if (MILESTONES.includes(e.rally)) {
+            const lines: Record<number, [string, string]> = {
+              10: ['랠리 10번!', '우리 호흡 잘 맞는다!'],
+              20: ['랠리 20번!', '와, 환상의 짝꿍이야!'],
+              30: ['랠리 30번!', '대단해! 끝까지 같이 가 보자!'],
+              50: ['랠리 50번!', '전설의 랠리다!']
+            };
+            showToast(lines[e.rally][0], true);
+            say(lines[e.rally][1]);
+            sound.playSuccess();
+            world.current.cheerUntil.minho = performance.now() + 1200;
+            const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+            if (!reduce) confetti({ particleCount: 70, spread: 70, origin: { y: 0.3 }, colors: ['#10B981', '#FBBF24', '#F472B6', '#FFFFFF'] });
+          } else if (e.by === 'me' && e.smash) {
+            showToast('스매시!');
+            say('와, 세다! 그래도 받아 볼게!');
+          } else if (e.by === 'me' && e.rally <= 2) {
+            say('나이스! 그렇게 하면 돼!');
+          } else if (e.by === 'me' && Math.random() < 0.3) {
+            say(pick(['나이스!', '좋아, 계속!', '잘 받았어!', '오, 정확한데?']));
+          }
+          break;
+        }
+        case 'miss': {
+          setBUI((u) => ({ ...u, best: Math.max(u.best, e.rally) }));
+          const prev = Number(safeGet(BADMINTON_KEY)) || 0;
+          if (e.rally > prev) safeSet(BADMINTON_KEY, String(e.rally));
+          if (e.rally >= 4) showToast(`이번 랠리 ${e.rally}번`);
+          if (e.by === 'me') say(pick(['괜찮아! 다시 해 보자', '아깝다! 거의 받았어', '괜찮아, 천천히 하자!', '좋았어, 한 번 더!']));
+          else say(e.smash ? '앗, 너무 세다! 받기 좋게 보내 주면 더 오래 칠 수 있어' : '앗, 내가 놓쳤다! 미안~');
+          break;
+        }
+      }
+    },
+    [say, showToast]
+  );
+
   const runAction = useCallback(
     (a: DialogueAction) => {
       if (!dialogue) return;
@@ -382,12 +539,17 @@ export default function PlaygroundWorld({
           startBreathing();
           break;
         case 'guide':
+          // 자동으로 데려가지 않고, 노란 화살표와 빛기둥을 보고 직접 걸어가게 함
           closeDialogue();
-          world.current.guide = current;
+          setShowHint(true);
+          guideFlash.current = performance.now();
+          break;
+        case 'badminton':
+          startBadminton();
           break;
       }
     },
-    [dialogue, closeDialogue, enterStage, startBreathing, current]
+    [dialogue, closeDialogue, enterStage, startBreathing, startBadminton]
   );
 
   /* ---------- 장면 이동(문) ---------- */
@@ -488,7 +650,6 @@ export default function PlaygroundWorld({
     w.target = { x, z };
     w.pathKey = '';
     w.pendingTalk = null;
-    w.guide = null;
     w.stuck = 0;
     w.tap = { x, z, y: groundY(SCENES[w.scene], x, z), t: w.clock };
     setShowHint(false);
@@ -498,7 +659,6 @@ export default function PlaygroundWorld({
     const w = world.current;
     if (w.mode !== 'explore') return;
     w.pendingTalk = id;
-    w.guide = null;
     w.stuck = 0;
     const anchor = talkAnchor(id, current, placements);
     if (anchor) {
@@ -515,7 +675,6 @@ export default function PlaygroundWorld({
     const d = SCENES[w.scene].door;
     w.target = { x: d.x, z: d.z };
     w.pendingTalk = null;
-    w.guide = null;
   }, []);
 
   useEffect(() => {
@@ -530,14 +689,21 @@ export default function PlaygroundWorld({
       KeyD: 'r'
     };
     const down = (e: KeyboardEvent) => {
-      const k = keyMap[e.code];
-      if (!k || world.current.mode !== 'explore') return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      const playing = world.current.mode === 'badminton';
+      // 배드민턴: 스페이스·엔터·J로 치기
+      if (playing && (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyJ')) {
+        e.preventDefault();
+        if (game.current.phase === 'intro') beginRally();
+        else game.current.swingReq = true;
+        return;
+      }
+      const k = keyMap[e.code];
+      if (!k || (world.current.mode !== 'explore' && !playing)) return;
       e.preventDefault();
       world.current.keys.add(k);
       world.current.target = null;
-      world.current.guide = null;
       setShowHint(false);
     };
     const up = (e: KeyboardEvent) => {
@@ -550,7 +716,7 @@ export default function PlaygroundWorld({
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, []);
+  }, [beginRally]);
 
   useEffect(() => {
     if (!full) return;
@@ -558,6 +724,13 @@ export default function PlaygroundWorld({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [full]);
+
+  // 스틱으로 직접 움직이기 시작하면 톡 이동(자동 걷기)은 멈춤
+  const stopAuto = useCallback(() => {
+    world.current.target = null;
+    world.current.pendingTalk = null;
+    setShowHint(false);
+  }, []);
 
   const JOY_R = 58;
   const onPointerDown = (e: React.PointerEvent) => {
@@ -573,10 +746,7 @@ export default function PlaygroundWorld({
     const dist = Math.hypot(dx, dy);
     if (!p.active && dist > 14) {
       p.active = true;
-      world.current.target = null;
-      world.current.pendingTalk = null;
-      world.current.guide = null;
-      setShowHint(false);
+      stopAuto();
     }
     if (p.active) {
       const k = Math.min(1, dist / JOY_R);
@@ -609,7 +779,7 @@ export default function PlaygroundWorld({
       : 'linear-gradient(180deg, #E6DCCF 0%, #F3ECE2 60%, #F8F4EE 100%)';
 
   const beacon = (() => {
-    if (mode === 'dialogue' || mode === 'breathing') return null;
+    if (mode === 'dialogue' || mode === 'breathing' || mode === 'badminton') return null;
     if (targetHere) {
       const a = talkAnchor(target.npcs[0], current, placements);
       if (!a) return null;
@@ -637,6 +807,19 @@ export default function PlaygroundWorld({
         <div className="flex flex-col items-center">
           <span className="px-2.5 py-0.5 rounded-full bg-emerald-500 text-white text-xs font-black whitespace-nowrap shadow-md">{name}</span>
           <span className="w-0 h-0 border-x-[5px] border-x-transparent border-t-[6px] border-t-emerald-500" />
+        </div>
+      )
+    });
+  }
+  if (mode === 'badminton' && bubble) {
+    labelItems.push({
+      id: 'minho',
+      node: (
+        <div className="flex flex-col items-center pb-16">
+          <span key={bubble.key} className="world-pop relative px-3.5 py-2 rounded-2xl bg-white text-slate-800 text-sm font-bold shadow-lg whitespace-nowrap">
+            {bubble.text}
+            <span className="absolute left-1/2 -bottom-1.5 -ml-1.5 w-3 h-3 rotate-45 bg-white" />
+          </span>
         </div>
       )
     });
@@ -702,6 +885,17 @@ export default function PlaygroundWorld({
               />
             ))}
           <PlayerActor world={world} suit={suit ?? SUIT_COLORS[0].color} mode={mode} breath={breath} reg={labels} />
+          <GuideArrow world={world} target={beacon} show={mode === 'explore'} icon={compassIcon} text={compassText} flash={guideFlash} />
+          {scene === 'field' && (
+            <BadmintonRig
+              world={world}
+              game={game}
+              active={mode === 'badminton'}
+              idle={placements.find((p) => p.id === 'minho' && p.scene === 'field') ?? null}
+              juggle={mode === 'explore' || mode === 'banner'}
+              onEvent={onBadmintonEvent}
+            />
+          )}
           <TapMarker get={() => world.current.tap} />
           <Runtime
             world={world}
@@ -740,7 +934,11 @@ export default function PlaygroundWorld({
           </span>
         </div>
 
-        <div data-hud className="absolute right-3 top-3 sm:right-4 sm:top-4 z-20 flex items-center gap-1.5 bg-white/90 backdrop-blur rounded-full shadow-md px-3 py-2" aria-label={`배지 ${Math.min(current, 4)}개`}>
+        <div
+          data-hud
+          className={`absolute right-3 top-3 sm:right-4 sm:top-4 z-20 flex items-center gap-1.5 bg-white/90 backdrop-blur rounded-full shadow-md px-3 py-2 ${mode === 'badminton' ? 'hidden' : ''}`}
+          aria-label={`배지 ${Math.min(current, 4)}개`}
+        >
           {BADGE_ICONS.map((Icon, i) => {
             const got = i < current;
             return (
@@ -775,17 +973,18 @@ export default function PlaygroundWorld({
                 {target.todo}
                 {!targetHere && <span className="text-white/60"> · {target.scene === 'gym' ? '탁마관 안' : '운동장'}</span>}
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  sound.playClick();
-                  world.current.guide = current;
-                  setShowHint(false);
-                }}
-                className="shrink-0 h-9 px-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-white text-sm font-black flex items-center gap-1"
+              {/* 길 안내 나침반: 다음 목적지 방향과 거리(직접 걸어가기) */}
+              <span
+                className="shrink-0 h-9 pl-2 pr-3 rounded-full bg-amber-400 text-slate-900 text-sm font-black flex items-center gap-1.5 tabular-nums"
+                aria-label="다음 목적지 방향"
               >
-                <Navigation className="w-3.5 h-3.5" /> 바로 가기
-              </button>
+                <span ref={compassIcon} className="w-6 h-6 rounded-full bg-white/70 flex items-center justify-center">
+                  <Navigation2 className="w-3.5 h-3.5 fill-slate-900" />
+                </span>
+                <span ref={compassText} className="min-w-[2.6em] text-left">
+                  …
+                </span>
+              </span>
             </motion.div>
           )}
         </AnimatePresence>
@@ -827,7 +1026,7 @@ export default function PlaygroundWorld({
               </span>
               <span className="w-px h-4 bg-slate-200" />
               <span className="flex items-center gap-1.5">
-                <Hand className="w-4 h-4 text-emerald-600" /> 누른 채 끌기: 조이스틱
+                <Hand className="w-4 h-4 text-emerald-600" /> 왼쪽 아래 스틱: 누른 채 끌기
               </span>
             </motion.div>
           )}
@@ -844,9 +1043,25 @@ export default function PlaygroundWorld({
           </div>
         )}
 
-        {/* 아래 왼쪽 버튼 */}
+        {/* 왼쪽 아래: 항상 보이는 가상 스틱(태블릿용) */}
+        {mode === 'explore' && !pickingSuit && <VirtualStick world={world} onStart={stopAuto} />}
+        {mode === 'badminton' && bUI.phase !== 'intro' && <VirtualStick key="bstick" world={world} onStart={() => {}} horizontal />}
+
+        {/* 배드민턴 화면 */}
+        {mode === 'badminton' && (
+          <BadmintonHud
+            ui={bUI}
+            onSwing={() => {
+              game.current.swingReq = true;
+            }}
+            onStart={beginRally}
+            onExit={exitBadminton}
+          />
+        )}
+
+        {/* 오른쪽 아래 버튼 */}
         {mode === 'explore' && (
-          <div data-hud className="absolute left-3 bottom-3 sm:left-4 sm:bottom-4 z-20 flex flex-col gap-2">
+          <div data-hud className="absolute right-3 bottom-3 sm:right-4 sm:bottom-4 z-20 flex flex-col gap-2">
             <button
               type="button"
               onClick={() => setFull((v) => !v)}
@@ -1043,6 +1258,192 @@ const DoorHotspot: React.FC<{ scene: SceneId; reg: LabelRegistry; onTap: () => v
   );
 };
 
+/* ---------- 길 안내 화살표 ---------- */
+
+// 캐릭터 발밑에서 다음 목적지(노란 빛기둥) 쪽을 가리키는 바닥 화살표 + 위쪽 나침반 갱신
+const ARROW_GEO = (() => {
+  const sh = new THREE.Shape();
+  sh.moveTo(0, 0.62);
+  sh.lineTo(0.42, 0.12);
+  sh.lineTo(0.17, 0.12);
+  sh.lineTo(0.17, -0.3);
+  sh.lineTo(-0.17, -0.3);
+  sh.lineTo(-0.17, 0.12);
+  sh.lineTo(-0.42, 0.12);
+  sh.closePath();
+  const g = new THREE.ShapeGeometry(sh);
+  g.rotateX(-Math.PI / 2); // 바닥에 눕힘: 화살 끝이 -z(앞)쪽
+  g.rotateY(Math.PI); // 화살 끝이 +z쪽을 보게
+  return g;
+})();
+
+const GuideArrow: React.FC<{
+  world: React.MutableRefObject<WorldState>;
+  target: { x: number; z: number; y: number } | null;
+  show: boolean;
+  icon: React.RefObject<HTMLSpanElement | null>;
+  text: React.RefObject<HTMLSpanElement | null>;
+  flash: React.MutableRefObject<number>;
+}> = ({ world, target, show, icon, text, flash }) => {
+  const group = useRef<THREE.Group>(null);
+  const arrow = useRef<THREE.Mesh>(null);
+  // 위쪽 띠가 다시 나타나면 새 DOM이 생기므로, 요소가 바뀌면 다시 씀
+  const last = useRef<{ deg: number; label: string; iconEl: HTMLElement | null; textEl: HTMLElement | null }>({ deg: 999, label: '', iconEl: null, textEl: null });
+  const mats = useMemo(
+    () => ({
+      fill: new THREE.MeshBasicMaterial({ color: '#FBBF24', transparent: true, opacity: 0.92, depthWrite: false }),
+      edge: new THREE.MeshBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.85, depthWrite: false })
+    }),
+    []
+  );
+  useFrame((st) => {
+    const g = group.current;
+    if (!g) return;
+    const w = world.current;
+    if (!target) {
+      g.visible = false;
+      return;
+    }
+    const dx = target.x - w.pos.x;
+    const dz = target.z - w.pos.z;
+    const d = Math.hypot(dx, dz);
+    const t = st.clock.elapsedTime;
+    const flashing = performance.now() - flash.current < 2500;
+    g.visible = show && d > 2.4;
+    g.position.set(w.pos.x, w.pos.y + 0.06, w.pos.z);
+    g.rotation.y = Math.atan2(dx, dz);
+    if (arrow.current) {
+      arrow.current.position.z = 1.15 + Math.sin(t * 5) * 0.12;
+      arrow.current.scale.setScalar(flashing ? 1.35 + Math.sin(t * 10) * 0.12 : 1);
+    }
+    // 화면 위쪽이 -z이므로 나침반 각도는 atan2(dx, -dz)
+    const deg = Math.round((Math.atan2(dx, -dz) * 180) / Math.PI);
+    const label = d < 2.4 ? '도착!' : `${Math.max(1, Math.round(d))}m`;
+    const L = last.current;
+    if (icon.current && (icon.current !== L.iconEl || Math.abs(deg - L.deg) >= 2)) {
+      icon.current.style.transform = `rotate(${deg}deg)`;
+      L.deg = deg;
+      L.iconEl = icon.current;
+    }
+    if (text.current && (text.current !== L.textEl || label !== L.label)) {
+      text.current.textContent = label;
+      L.label = label;
+      L.textEl = text.current;
+    }
+  });
+  return (
+    <group ref={group} visible={false}>
+      <mesh ref={arrow} geometry={ARROW_GEO} material={mats.fill} renderOrder={5}>
+        <mesh geometry={ARROW_GEO} material={mats.edge} scale={1.18} position={[0, -0.005, -0.04]} renderOrder={4} />
+      </mesh>
+    </group>
+  );
+};
+
+/* ---------- 가상 스틱 ---------- */
+
+const STICK_R = 44; // 손잡이가 움직일 수 있는 거리(px)
+
+const VirtualStick: React.FC<{ world: React.MutableRefObject<WorldState>; onStart: () => void; horizontal?: boolean }> = ({
+  world,
+  onStart,
+  horizontal = false
+}) => {
+  const base = useRef<HTMLDivElement>(null);
+  const pid = useRef<number | null>(null);
+  const [knob, setKnob] = useState({ x: 0, y: 0, on: false });
+
+  const move = (e: React.PointerEvent) => {
+    const el = base.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const dx = e.clientX - (r.left + r.width / 2);
+    // 배드민턴에서는 좌우로만
+    const dy = horizontal ? 0 : e.clientY - (r.top + r.height / 2);
+    const d = Math.hypot(dx, dy);
+    const k = Math.min(1, d / STICK_R);
+    const nx = d > 0 ? (dx / d) * k : 0;
+    const ny = d > 0 ? (dy / d) * k : 0;
+    world.current.joy = { active: true, x: nx, y: ny };
+    setKnob({ x: nx * STICK_R, y: ny * STICK_R, on: true });
+  };
+  const end = (e: React.PointerEvent) => {
+    if (pid.current !== e.pointerId) return;
+    pid.current = null;
+    world.current.joy = { active: false, x: 0, y: 0 };
+    setKnob({ x: 0, y: 0, on: false });
+  };
+  // 대화가 열리는 등 스틱이 사라질 때 걷던 방향이 남지 않게
+  useEffect(
+    () => () => {
+      if (pid.current !== null) world.current.joy = { active: false, x: 0, y: 0 };
+    },
+    [world]
+  );
+
+  return (
+    <div
+      data-hud
+      data-stick
+      ref={base}
+      role="slider"
+      aria-label="이동 스틱: 누른 채 끌면 그 방향으로 걸어가요"
+      aria-valuetext={knob.on ? '움직이는 중' : '멈춤'}
+      className="absolute left-3 bottom-3 sm:left-5 sm:bottom-5 z-20 w-[124px] h-[124px] sm:w-[136px] sm:h-[136px] rounded-full touch-none select-none cursor-grab active:cursor-grabbing"
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        pid.current = e.pointerId;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        onStart();
+        move(e);
+      }}
+      onPointerMove={(e) => {
+        if (pid.current === e.pointerId) move(e);
+      }}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onLostPointerCapture={end}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {/* 받침: 반투명 원 + 네 방향 화살표 */}
+      <div
+        className={`absolute inset-0 rounded-full backdrop-blur-[3px] transition-colors ${knob.on ? 'bg-white/45' : 'bg-white/30'}`}
+        style={{ boxShadow: 'inset 0 0 0 2px rgba(255,255,255,0.85), 0 10px 24px -8px rgba(15,23,42,0.35)' }}
+      />
+      {(horizontal ? [90, 270] : [0, 90, 180, 270]).map((deg) => (
+        <svg
+          key={deg}
+          viewBox="0 0 12 8"
+          className="absolute left-1/2 top-1/2 w-3.5 h-2.5 -ml-[7px] -mt-[5px] pointer-events-none"
+          style={{ transform: `rotate(${deg}deg) translateY(-50px)` }}
+          aria-hidden="true"
+        >
+          <path d="M1 7 L6 2 L11 7" fill="none" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" opacity="0.95" />
+        </svg>
+      ))}
+      {/* 손잡이 */}
+      <div
+        className={`absolute left-1/2 top-1/2 w-14 h-14 -ml-7 -mt-7 rounded-full bg-white flex items-center justify-center pointer-events-none ${
+          knob.on ? '' : 'transition-transform duration-150'
+        }`}
+        style={{
+          transform: `translate(${knob.x}px, ${knob.y}px) scale(${knob.on ? 1.06 : 1})`,
+          boxShadow: knob.on
+            ? '0 0 0 5px rgba(16,185,129,0.55), 0 8px 18px -4px rgba(6,95,70,0.45)'
+            : '0 0 0 4px rgba(16,185,129,0.35), 0 6px 14px -4px rgba(15,23,42,0.35)'
+        }}
+      >
+        <span className={`w-5 h-5 rounded-full ${knob.on ? 'bg-emerald-500' : 'bg-emerald-400/80'}`} />
+      </div>
+      {!knob.on && (
+        <span className="absolute left-1/2 -translate-x-1/2 -top-6 px-2 py-0.5 rounded-full bg-slate-900/55 text-white text-[11px] font-bold whitespace-nowrap pointer-events-none">
+          {horizontal ? '좌우 이동' : '이동'}
+        </span>
+      )}
+    </div>
+  );
+};
+
 /* ---------- 내 캐릭터 ---------- */
 
 const dustGeo = new THREE.SphereGeometry(0.07, 8, 6);
@@ -1067,7 +1468,8 @@ const PlayerActor: React.FC<{
     };
   }, [reg]);
   const motionRef = useRef<Motion>(makeMotion());
-  const look = useMemo(() => PLAYER_LOOK(suit), [suit]);
+  const playing = mode === 'badminton';
+  const look = useMemo(() => ({ ...PLAYER_LOOK(suit), ...(playing ? { prop: 'racket' as const } : {}) }), [suit, playing]);
   const dust = useRef<{ mesh: THREE.Mesh | null; life: number }[]>(Array.from({ length: 10 }, () => ({ mesh: null, life: 0 })));
   const dustMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#EFE4D2', transparent: true, opacity: 0.4, roughness: 1, depthWrite: false }), []);
   const lastDust = useRef(0);
@@ -1085,6 +1487,7 @@ const PlayerActor: React.FC<{
     m.speed = Math.min(1, speed / MAX_SPEED);
     m.breath = w.mode === 'breathing' ? breath.current.value : 0;
     m.cheer = performance.now() < (w.cheerUntil.me ?? 0);
+    m.swingAt = w.meSwing;
     const shouldSit = w.mode === 'breathing' && !!w.sit;
     if (shouldSit !== sitting) setSitting(shouldSit);
 
@@ -1142,7 +1545,8 @@ const npcHeadY = (p: NpcPlacement, current: number) => {
   return pose === 'sit' ? 1.75 : pose === 'bench' ? 2.2 : 2.55;
 };
 
-const npcEmote = (id: string, current: number): '!' | '…' | '♥' | null => {
+const npcEmote = (id: string, current: number): '!' | '…' | '♥' | 'event' | null => {
+  if (id === 'minho') return 'event'; // 쉬는 시간 배드민턴(선택)
   if (current >= 4 && ['doyun', 'siwoo', 'junseo', 'taemin'].includes(id)) return '♥';
   const station = stationOfNpc(id, current);
   if (station === null) return null;
@@ -1157,7 +1561,12 @@ const NpcTag: React.FC<{ id: string; current: number; showEmote: boolean }> = ({
   const emote = showEmote ? npcEmote(id, current) : null;
   return (
     <div className="flex flex-col items-center gap-1">
-      {emote && (
+      {emote === 'event' && (
+        <span className="world-bob w-8 h-8 rounded-full flex items-center justify-center bg-white text-rose-500 shadow-lg ring-4 ring-rose-200/70">
+          <ShuttleIcon className="w-5 h-5" />
+        </span>
+      )}
+      {emote && emote !== 'event' && (
         <span
           className={`world-bob w-8 h-8 rounded-full flex items-center justify-center font-black text-lg shadow-lg ${
             emote === '!' ? 'bg-amber-400 text-white ring-4 ring-amber-200' : emote === '♥' ? 'bg-rose-400 text-white' : 'bg-white text-slate-400'
@@ -1216,6 +1625,23 @@ const NpcActor: React.FC<{
     const w = world.current;
     const g = group.current;
     if (!g) return;
+    const m = motionRef.current;
+    // 배드민턴 중: 같이 치는 친구만 코트로, 나머지는 잠깐 숨김(코트 옆 화면을 가리지 않게)
+    if (w.mode === 'badminton') {
+      const ov = w.actors[p.id];
+      g.visible = !!ov;
+      if (!ov) return;
+      g.position.set(ov.x, 0, ov.z);
+      g.rotation.y = ov.rot;
+      m.walking = ov.speed > 0.35;
+      m.speed = Math.min(1, ov.speed / MAX_SPEED);
+      m.swingAt = ov.swingAt;
+      m.cheer = ov.cheer;
+      m.anger = 0;
+      return;
+    }
+    g.visible = true;
+    m.walking = false;
     const layout = SCENES[p.scene];
     g.position.set(p.x, groundY(layout, p.x, p.z), p.z);
     const dx = w.pos.x - p.x;
@@ -1225,8 +1651,8 @@ const NpcActor: React.FC<{
     if (w.mode === 'breathing' && p.id === 'doyun') face = 0.15;
     else if (talking || (dist < 3.4 && w.mode !== 'banner')) face = Math.atan2(dx, dz);
     g.rotation.y = angleLerp(g.rotation.y, face, 0.12);
+    w.npcRot[p.id] = g.rotation.y;
 
-    const m = motionRef.current;
     m.cheer = final ? Math.sin(st.clock.elapsedTime * 0.7 + seed) > 0.3 : performance.now() < (w.cheerUntil[p.id] ?? 0);
     if (w.mode === 'breathing' && p.id === 'doyun') {
       m.breath = breath.current.value;
@@ -1303,6 +1729,14 @@ const Runtime: React.FC<{
     const dt = Math.min(rawDt, 0.05);
     const w = world.current;
     w.clock = st.clock.elapsedTime;
+    // 배드민턴 중에는 놀이 쪽(BadmintonRig)이 캐릭터와 카메라를 움직임
+    if (w.mode === 'badminton') {
+      if (w.near !== null) {
+        w.near = null;
+        onNear(null);
+      }
+      return;
+    }
     const layout = SCENES[w.scene];
     const here = placements.filter((n) => n.scene === w.scene);
     const npcCircles = npcCirclesFor(w.scene);
@@ -1322,20 +1756,6 @@ const Runtime: React.FC<{
         if (w.keys.has('l')) dirX -= 1;
         if (w.keys.has('r')) dirX += 1;
       } else {
-        // 바로 가기: 다른 장면이면 문으로, 같은 장면이면 친구에게
-        if (w.guide !== null && !w.target) {
-          const st2 = STATIONS[w.guide];
-          if (st2.scene !== w.scene) {
-            w.target = { x: layout.door.x, z: layout.door.z };
-          } else {
-            const id = st2.npcs[0];
-            const anchor = talkAnchor(id, current, placements);
-            if (anchor) {
-              w.target = approachPoint(anchor, w.pos);
-              w.pendingTalk = id;
-            }
-          }
-        }
         if (w.target) {
           // 장애물을 피해 가는 길을 한 번 계산해 두고 중간 점을 차례로 따라감
           const key = `${w.scene}:${w.target.x.toFixed(2)},${w.target.z.toFixed(2)}`;
@@ -1459,12 +1879,10 @@ const Runtime: React.FC<{
       const mx0 = (w.pos.x + a.x) / 2;
       const mz0 = (w.pos.z + a.z) / 2;
       const distC = 6.4 * k;
-      const side = (sgn: number) => {
-        let sx = -uz * sgn + ux * 0.35;
-        let sz = ux * sgn + uz * 0.35 + 0.45;
-        const sl = Math.hypot(sx, sz) || 1;
-        sx /= sl;
-        sz /= sl;
+      const score = (sx0: number, sz0: number) => {
+        const sl = Math.hypot(sx0, sz0) || 1;
+        const sx = sx0 / sl;
+        const sz = sz0 / sl;
         const camX = mx0 + sx * distC;
         const camZ = mz0 + sz * distC;
         let occ = 0;
@@ -1483,11 +1901,34 @@ const Runtime: React.FC<{
           if (lat < 1.1) occ += 1;
           else if (lat < 1.9) occ += 0.5;
         }
+        // 운동장 나무가 두 사람을 가리면 감점(나무 줄 옆 배드민턴 코트처럼)
+        if (w.scene === 'field') {
+          for (const tr of FIELD_TREES) {
+            const vx = mx0 - camX;
+            const vz = mz0 - camZ;
+            const t = clamp(((tr.x - camX) * vx + (tr.z - camZ) * vz) / (vx * vx + vz * vz), 0, 0.9);
+            const lat = Math.hypot(tr.x - (camX + vx * t), tr.z - (camZ + vz * t));
+            if (lat < 1.25 * tr.s + 0.35) occ += 1.5;
+          }
+        }
         return { sx, sz, occ };
       };
+      const side = (sgn: number) => score(-uz * sgn + ux * 0.35, ux * sgn + uz * 0.35 + 0.45);
       const s1 = side(1);
       const s2 = side(-1);
-      const pick = s1.occ !== s2.occ ? (s1.occ < s2.occ ? s1 : s2) : s1.sz >= s2.sz ? s1 : s2;
+      let pick = s1.occ !== s2.occ ? (s1.occ < s2.occ ? s1 : s2) : s1.sz >= s2.sz ? s1 : s2;
+      // 양옆이 모두 가리면 북쪽(운동장 쪽)·대각선에서도 찾아봄. 한 사람이 다른 사람을 가리는 방향일수록 감점
+      if (pick.occ > 0) {
+        for (const [dx, dz] of [
+          [0, -1],
+          [0.75, -0.66],
+          [-0.75, -0.66]
+        ]) {
+          const c = score(dx, dz);
+          const along = Math.abs(ux * c.sx + uz * c.sz);
+          if (c.occ + 0.5 + along * 2 < pick.occ) pick = c;
+        }
+      }
       const cx = pick.sx;
       const cz = pick.sz;
       const my = (w.pos.y + a.y) / 2;

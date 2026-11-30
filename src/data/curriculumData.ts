@@ -241,7 +241,7 @@ export const SCENARIO_QUESTS: ScenarioQuest[] = [
     category: '체육 시간',
     subjectTag: '체육 / 창체',
     title: '퀘스트 5: 팀 나누기, 마지막까지 남은 친구',
-    situation: '체육 시간 피구 팀을 주장 두 명이 한 명씩 뽑는다. 운동을 잘 못하는 태윤이가 마지막까지 남자, 우리 팀 주장 현수가 큰 소리로 말한다.',
+    situation: '체육 시간 축구 팀을 주장 두 명이 한 명씩 뽑는다. 운동을 잘 못하는 태윤이가 마지막까지 남자, 우리 팀 주장 현수가 큰 소리로 말한다.',
     contextDesc: '나는 이미 뽑혀서 현수와 같은 팀입니다. 어떻게 할까요?',
     opponentName: '정현수 (우리 팀 주장)',
     opponentAvatar: '🙄',

@@ -1,7 +1,7 @@
 import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { Ball, Beacon, DioramaBase, FONT, Hoop, M, roundRectPath, TrafficCone, useCanvasTexture } from '../props';
+import { Ball, Beacon, DioramaBase, FONT, Hoop, M, roundRectPath, SoccerBall, TrafficCone, useCanvasTexture } from '../props';
 import { drawEmblem, drawEmblemBadge } from '../schoolEmblem';
 
 /*
@@ -486,6 +486,8 @@ export const GymScene: React.FC<{
         <TrafficCone key={i} x={c.x} z={c.z} color={c.c} />
       ))}
       <Ball x={3.2} z={2.6} />
+      {/* 도윤이가 축구하다 들고 온 공 */}
+      <SoccerBall x={-6.25} z={5.55} y={0.12 + 0.19} r={0.19} />
       <Ball x={-2.4} z={-1.2} color="#FDE047" r={0.13} />
       {beacon && <Beacon x={beacon.x} z={beacon.z} y={beacon.y ?? 0} />}
     </group>

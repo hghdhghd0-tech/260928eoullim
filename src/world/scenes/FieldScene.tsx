@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
-import { FIELD_TREES } from '../data';
+import { COURT, FIELD_TREES } from '../data';
+import { BadmintonCourt } from '../badminton';
 import { Beacon, Bush, Cloud, DioramaBase, Flowers, FONT, Hoop, M, Rock, roundRectPath, SoccerGoal, Tree, TrafficCone, useCanvasTexture } from '../props';
 import { drawEmblem, drawEmblemBadge } from '../schoolEmblem';
 
@@ -108,6 +109,26 @@ const drawGround = (ctx: CanvasRenderingContext2D) => {
   ctx.stroke();
   ctx.strokeRect(X(cx - 11.6), Z(cz - 2.4), 2.4 * PX, 4.8 * PX);
   ctx.strokeRect(X(cx + 9.2), Z(cz - 2.4), 2.4 * PX, 4.8 * PX);
+
+  // 트랙 아래 잔디밭 배드민턴 코트
+  {
+    const { netX, cz, half, halfW } = COURT;
+    ctx.fillStyle = 'rgba(255,255,255,0.13)';
+    ctx.fillRect(X(netX - half), Z(cz - halfW), half * 2 * PX, halfW * 2 * PX);
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(X(netX - half), Z(cz - halfW), half * 2 * PX, halfW * 2 * PX);
+    ctx.beginPath();
+    [-1.3, 1.3].forEach((d) => {
+      ctx.moveTo(X(netX + d), Z(cz - halfW));
+      ctx.lineTo(X(netX + d), Z(cz + halfW));
+    });
+    ctx.moveTo(X(netX - half), Z(cz));
+    ctx.lineTo(X(netX - 1.3), Z(cz));
+    ctx.moveTo(X(netX + 1.3), Z(cz));
+    ctx.lineTo(X(netX + half), Z(cz));
+    ctx.stroke();
+  }
 
   // 농구장(남색) + 초록 테두리
   ctx.fillStyle = '#5E9E80';
@@ -483,6 +504,7 @@ export const FieldScene: React.FC<{ beacon: { x: number; z: number } | null; onG
       <FlagPoles />
       <StoneGarden />
 
+      <BadmintonCourt />
       <SoccerGoal x={-8.05} z={0.8} rotY={0} />
       <SoccerGoal x={15.05} z={0.8} rotY={Math.PI} />
       <Hoop x={-15.25} z={-3.3} rotY={0} />

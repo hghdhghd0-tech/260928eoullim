@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Character, makeMotion, Motion } from '../Character';
 import { Expression, Look, PLAYER_LOOK } from '../data';
-import { Ball, M, SoccerGoal, Tree, TrafficCone, useCanvasTexture, FONT, roundRectPath } from '../props';
+import { Ball, M, SoccerBall, SoccerGoal, Tree, TrafficCone, useCanvasTexture, FONT, roundRectPath } from '../props';
 import { QUEST_CAST, QuestCast, CastMember } from './questCast';
 import { drawEmblem, drawEmblemBadge } from '../schoolEmblem';
 
@@ -688,9 +688,10 @@ const GymSet: React.FC<{ mat?: boolean }> = ({ mat }) => {
           <boxGeometry args={[0.4, 5, 0.3]} />
         </mesh>
       ))}
-      <Ball x={-2.6} z={-1.2} color="#EF4444" r={0.2} />
-      <Ball x={3.4} z={0.9} color="#FBBF24" r={0.2} />
-      <Ball x={-3.5} z={0.6} color="#EF4444" r={0.2} />
+      {/* 체육 시간 축구 팀 나누기: 축구공 */}
+      <SoccerBall x={-2.6} z={-1.2} />
+      <SoccerBall x={3.4} z={0.9} />
+      <SoccerBall x={-3.5} z={0.6} r={0.18} />
       <TrafficCone x={-5.2} z={-2.2} />
       <TrafficCone x={5.6} z={-1.4} color="#10B981" />
     </group>
