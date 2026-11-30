@@ -21,10 +21,12 @@ export interface QuestStageProps {
   result: { best: boolean } | null;
   /** 대답을 고른 순간마다 바뀌는 값(축하 동작용) */
   pulse: number;
+  /** 0~1: 숨을 들이쉬면 1(가슴이 부풀고 고개가 살짝 들림) */
+  breath?: number;
   onReady?: () => void;
 }
 
-const QuestStage: React.FC<QuestStageProps> = ({ questId, suit, speaker, result, pulse, onReady }) => {
+const QuestStage: React.FC<QuestStageProps> = ({ questId, suit, speaker, result, pulse, breath = 0, onReady }) => {
   const cast = QUEST_CAST[questId] ?? QUEST_CAST.quest_soccer;
   const after = result ? cast.after(result.best) : null;
   const meLook = useMemo<Look>(() => ({ ...PLAYER_LOOK(suit), prop: cast.me.prop }), [suit, cast.me.prop]);
@@ -48,10 +50,11 @@ const QuestStage: React.FC<QuestStageProps> = ({ questId, suit, speaker, result,
       <SetPiece cast={cast} />
       <Actor
         member={{ look: meLook, x: cast.me.x, z: cast.me.z, rot: cast.me.rot, expr: 'neutral' }}
-        expr={after?.me ?? 'neutral'}
+        expr={after?.me ?? cast.me.expr ?? 'neutral'}
         cheer={!!result?.best}
         pulse={pulse}
         seed={0.2}
+        breath={breath}
       />
       {opponent && <Actor member={opponent} expr={after?.opponent ?? opponent.expr} cheer={false} pulse={pulse} seed={1.3} />}
       {cast.friend && <Actor member={cast.friend} expr={after?.friend ?? cast.friend.expr} cheer={!!result?.best} pulse={pulse} seed={2.1} />}
@@ -67,16 +70,24 @@ export default QuestStage;
 
 /* ---------- 배우 ---------- */
 
-const Actor: React.FC<{ member: CastMember; expr: Expression; cheer: boolean; pulse: number; seed: number }> = ({ member, expr, cheer, pulse, seed }) => {
+const Actor: React.FC<{ member: CastMember; expr: Expression; cheer: boolean; pulse: number; seed: number; breath?: number }> = ({
+  member,
+  expr,
+  cheer,
+  pulse,
+  seed,
+  breath = 0
+}) => {
   const motion = useRef<Motion>(makeMotion());
   const group = useRef<THREE.Group>(null);
   const cheerUntil = useRef(0);
   const lastPulse = useRef(pulse);
   const pose = member.pose === 'sit' ? 'bench' : 'stand';
 
-  useFrame((st) => {
+  useFrame((st, dt) => {
     const m = motion.current;
     m.anger = expr === 'angry' ? 0.75 : 0;
+    m.breath = THREE.MathUtils.lerp(m.breath, breath, 1 - Math.exp(-Math.min(dt, 0.1) * 2.4));
     if (pulse !== lastPulse.current) {
       lastPulse.current = pulse;
       if (cheer) {
@@ -217,11 +228,11 @@ const SetPiece: React.FC<{ cast: QuestCast }> = ({ cast }) => {
     case 'online':
       return <OnlineSet />;
     case 'classroom':
-      return <ClassroomSet board={['과학 탐구 발표 D-1', '모둠별 자료 조사 확인!']} />;
+      return <ClassroomSet board={cast.board ?? ['과학 탐구 발표 D-1', '모둠별 자료 조사 확인!']} desks={cast.desks} />;
     case 'corridor':
       return <CorridorSet />;
     case 'gym':
-      return <GymSet />;
+      return <GymSet mat={cast.mat} />;
     case 'chat':
       return <ClassroomSet board={['쉬는 시간', '다음 시간: 국어']} chat />;
     default:
@@ -429,7 +440,7 @@ const BackWall: React.FC<{ z: number; color: string; trim: string; h?: number; w
   </group>
 );
 
-const ClassroomSet: React.FC<{ board: [string, string]; chat?: boolean }> = ({ board, chat }) => {
+const ClassroomSet: React.FC<{ board: [string, string]; chat?: boolean; desks?: QuestCast['desks'] }> = ({ board, chat, desks }) => {
   const floor = useCanvasTexture(1024, 1024, (ctx) => woodFloor(ctx, '#E8C391'));
   const boardTex = useCanvasTexture(1024, 400, (ctx) => {
     ctx.fillStyle = '#24533F';
@@ -467,7 +478,9 @@ const ClassroomSet: React.FC<{ board: [string, string]; chat?: boolean }> = ({ b
           </mesh>
         </group>
       ))}
-      {!chat ? (
+      {desks ? (
+        desks.map((d, i) => <Desk key={i} x={d.x} z={d.z} rot={d.rot} stuff={d.stuff} />)
+      ) : !chat ? (
         <>
           <Desk x={0.75} z={-1.05} stuff />
           <Desk x={1.9} z={-1.05} />
@@ -584,7 +597,7 @@ const CorridorSet: React.FC = () => {
   );
 };
 
-const GymSet: React.FC = () => {
+const GymSet: React.FC<{ mat?: boolean }> = ({ mat }) => {
   const floor = useCanvasTexture(1024, 1024, (ctx) => {
     woodFloor(ctx);
     ctx.strokeStyle = 'rgba(255,255,255,0.9)';
@@ -609,7 +622,7 @@ const GymSet: React.FC = () => {
     ctx.fillText('탁 마 관', 512, 128);
     ctx.fillStyle = '#C7D2FE';
     ctx.font = `700 44px ${FONT}`;
-    ctx.fillText('영천중학교 실내 체육관', 512, 192);
+    ctx.fillText('영천중학교', 512, 192);
   });
   // 왼쪽 뒤에 세운 세로 배너: 벽 간판이 화면 위로 잘려도 체육관 이름이 보이게
   const stand = useCanvasTexture(256, 640, (ctx) => {
@@ -628,12 +641,24 @@ const GymSet: React.FC = () => {
     ['탁', '마', '관'].forEach((c, i) => ctx.fillText(c, 128, 210 + i * 140));
     ctx.fillStyle = '#C7D2FE';
     ctx.font = `700 30px ${FONT}`;
-    ctx.fillText('실내 체육관', 128, 600);
+    ctx.fillText('어울림 한마당', 128, 600);
   });
   const pole = M('#CBD5E1', { metalness: 0.3, roughness: 0.4 });
   return (
     <group>
       <Floor map={floor} edge="#B8875A" />
+      {mat && (
+        <group position={[0.05, 0, 0.3]}>
+          {[
+            [-0.95, '#3B82C4'],
+            [0.95, '#2E9E6A']
+          ].map(([x, c]) => (
+            <mesh key={x as number} material={M(c as string, { roughness: 0.8 })} position={[x as number, 0.03, 0]} receiveShadow>
+              <boxGeometry args={[1.86, 0.06, 2.1]} />
+            </mesh>
+          ))}
+        </group>
+      )}
       <group position={[-3.5, 0, -3.5]} rotation={[0, 0.38, 0]}>
         <mesh position={[0, 1.2, 0]} castShadow>
           <planeGeometry args={[0.8, 2.0]} />

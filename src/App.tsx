@@ -390,8 +390,8 @@ export default function App() {
         )}
       </main>
 
-      {/* Floating Reflection Journal Quick Button (Stages 1~5). 게임 화면(지도, 갈등 퀘스트)은 화면을 가리지 않도록 위쪽 메뉴의 성찰 일지만 씀 */}
-      {student && stage !== 'scenarios' && stage !== 'map' && (
+      {/* Floating Reflection Journal Quick Button (Stages 1~5). 게임 화면(지도, 6초 쿨다운, 갈등 퀘스트)은 화면을 가리지 않도록 위쪽 메뉴의 성찰 일지만 씀 */}
+      {student && stage !== 'scenarios' && stage !== 'map' && stage !== 'cooldown' && (
         <button
           type="button"
           onClick={() => {
