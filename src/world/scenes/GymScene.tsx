@@ -2,6 +2,7 @@ import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Ball, Beacon, DioramaBase, FONT, Hoop, M, roundRectPath, TrafficCone, useCanvasTexture } from '../props';
+import { drawEmblem, drawEmblemBadge } from '../schoolEmblem';
 
 /*
  * 실내 체육관 (앞쪽 벽을 걷어 낸 단면 모형)
@@ -61,15 +62,16 @@ const drawFloor = (ctx: CanvasRenderingContext2D) => {
   ctx.fillStyle = 'rgba(159,43,58,0.16)';
   ctx.fill();
   ctx.stroke();
-  // 가운데 원 안 체육관 이름(코트 로고처럼)
+  // 가운데 원 안 교표 + 체육관 이름(코트 로고처럼)
+  drawEmblem(ctx, X(0), Z(cz) - 0.78 * PX, 1.05 * PX, 'rgba(60,68,200,0.8)');
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(159,43,58,0.78)';
-  ctx.font = `900 ${0.78 * PX}px ${FONT}`;
-  ctx.fillText('탁마관', X(0), Z(cz) - 0.12 * PX);
-  ctx.fillStyle = 'rgba(159,43,58,0.6)';
-  ctx.font = `800 ${0.3 * PX}px ${FONT}`;
-  ctx.fillText('영천중학교', X(0), Z(cz) + 0.62 * PX);
+  ctx.fillStyle = 'rgba(159,43,58,0.8)';
+  ctx.font = `900 ${0.64 * PX}px ${FONT}`;
+  ctx.fillText('탁마관', X(0), Z(cz) + 0.24 * PX);
+  ctx.fillStyle = 'rgba(159,43,58,0.62)';
+  ctx.font = `800 ${0.27 * PX}px ${FONT}`;
+  ctx.fillText('영천중학교', X(0), Z(cz) + 0.86 * PX);
   [-1, 1].forEach((s) => {
     const edge = s * 12.6;
     const ft = s * 8.0;
@@ -99,9 +101,10 @@ const Walls: React.FC = () => {
     ctx.fillStyle = '#FDE68A';
     ctx.font = `900 74px ${FONT}`;
     ctx.fillText('탁 마 관', 512, 60);
+    drawEmblemBadge(ctx, 62, 56, 40);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = `800 36px ${FONT}`;
-    ctx.fillText('영천중학교', 170, 60);
+    ctx.fillText('영천중학교', 200, 60);
     ctx.fillText('어울림 한마당', 854, 60);
   });
   const screen = useCanvasTexture(512, 300, (ctx) => {

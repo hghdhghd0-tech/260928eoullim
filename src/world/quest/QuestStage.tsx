@@ -5,6 +5,7 @@ import { Character, makeMotion, Motion } from '../Character';
 import { Expression, Look, PLAYER_LOOK } from '../data';
 import { Ball, M, SoccerGoal, Tree, TrafficCone, useCanvasTexture, FONT, roundRectPath } from '../props';
 import { QUEST_CAST, QuestCast, CastMember } from './questCast';
+import { drawEmblem, drawEmblemBadge } from '../schoolEmblem';
 
 /*
  * 갈등 퀘스트 대화 장면(3D). 퀘스트마다 작은 무대를 세우고
@@ -533,9 +534,10 @@ const CorridorSet: React.FC = () => {
     ctx.fillText('상대가 싫으면', 200, 300);
     ctx.fillStyle = '#E11D48';
     ctx.fillText('멈춰!', 200, 380);
+    drawEmblem(ctx, 122, 490, 40);
     ctx.fillStyle = '#64748B';
     ctx.font = `700 28px ${FONT}`;
-    ctx.fillText('영천중학교', 200, 500);
+    ctx.fillText('영천중학교', 216, 500);
   });
   const plaque = useCanvasTexture(256, 96, (ctx) => {
     ctx.fillStyle = '#1F2937';
@@ -616,6 +618,8 @@ const GymSet: React.FC<{ mat?: boolean }> = ({ mat }) => {
     ctx.fillStyle = '#1F2B5E';
     roundRectPath(ctx, 0, 0, 1024, 220, 40);
     ctx.fill();
+    drawEmblemBadge(ctx, 120, 110, 72);
+    drawEmblemBadge(ctx, 904, 110, 72);
     ctx.fillStyle = '#FBBF24';
     ctx.textAlign = 'center';
     ctx.font = `900 110px ${FONT}`;
@@ -630,12 +634,13 @@ const GymSet: React.FC<{ mat?: boolean }> = ({ mat }) => {
     roundRectPath(ctx, 0, 0, 256, 640, 22);
     ctx.fill();
     ctx.fillStyle = '#10B981';
-    ctx.fillRect(0, 108, 256, 10);
+    ctx.fillRect(0, 122, 256, 10);
+    drawEmblemBadge(ctx, 128, 50, 32);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#E0E7FF';
-    ctx.font = `800 36px ${FONT}`;
-    ctx.fillText('영천중학교', 128, 62);
+    ctx.font = `800 30px ${FONT}`;
+    ctx.fillText('영천중학교', 128, 102);
     ctx.fillStyle = '#FBBF24';
     ctx.font = `900 124px ${FONT}`;
     ['탁', '마', '관'].forEach((c, i) => ctx.fillText(c, 128, 210 + i * 140));

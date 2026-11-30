@@ -5,6 +5,7 @@ import { Award, Printer, HeartHandshake, CheckCircle2, Copy, Download, Save, Che
 import confetti from 'canvas-confetti';
 import { toPercent } from '../utils/scoring';
 import { SCENARIO_QUESTS } from '../data/curriculumData';
+import { SchoolEmblem } from './SchoolEmblem';
 
 interface Stage5CertificationProps {
   student: StudentProfile;
@@ -199,13 +200,15 @@ export const Stage5Certification: React.FC<Stage5CertificationProps> = ({
         id="certificate-print-area"
         className="bg-white ring-1 ring-slate-900/[0.04] rounded-3xl p-6 md:p-10 shadow-xl shadow-slate-900/[0.06] relative overflow-hidden  print:bg-white print:text-black print:border-2 print:border-black print:shadow-none print:p-8"
       >
-        {/* Background Crest Watermark */}
-        <div className="absolute -right-12 -bottom-12 opacity-5 pointer-events-none text-[220px]">
-          🛡️
-        </div>
+        {/* 배경 워터마크: 영천중학교 교표 */}
+        <SchoolEmblem className="absolute -right-10 -bottom-10 w-64 h-64 opacity-[0.05] pointer-events-none" />
 
         {/* Certificate Top Header */}
         <div className="text-center space-y-2 border-b border-slate-100 print:border-slate-300 pb-6">
+          <div className="flex items-center justify-center gap-2 text-sm font-extrabold text-slate-700 print:text-black">
+            <SchoolEmblem className="w-7 h-7" title="영천중학교 교표" />
+            영천중학교
+          </div>
           <div className="inline-block px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 print:text-amber-800 text-xs font-black tracking-widest uppercase">
             학교폭력예방 어울림 역량 인증
           </div>

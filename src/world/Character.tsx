@@ -2,10 +2,11 @@ import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Expression, Look } from './data';
+import { drawEmblemBadge } from './schoolEmblem';
 
 /*
  * 트레이닝복 차림의 중학생 캐릭터 (도형만으로 만든 우리 앱 고유 캐릭터)
- * - 흰 줄무늬 지퍼 트레이닝복, 가슴 교표, 흰 운동화, 큰 눈
+ * - 흰 줄무늬 지퍼 트레이닝복, 가슴에 영천중 교표, 흰 운동화, 큰 눈
  * - motion 값으로 걷기·숨쉬기·응원·폴짝 뛰기를 움직임
  */
 
@@ -52,7 +53,7 @@ const G = {
   zipper: new THREE.BoxGeometry(0.018, 0.5, 0.01),
   collar: new THREE.CylinderGeometry(0.15, 0.17, 0.1, 14, 1, true),
   tee: new THREE.CircleGeometry(0.07, 3),
-  emblem: new THREE.PlaneGeometry(0.072, 0.081),
+  emblem: new THREE.PlaneGeometry(0.08, 0.08),
   shoeBand: new THREE.BoxGeometry(0.178, 0.03, 0.17),
   arm: new THREE.CapsuleGeometry(0.083, 0.42, 4, 10),
   armStripe: new THREE.BoxGeometry(0.026, 0.44, 0.01),
@@ -163,38 +164,18 @@ const mat = (color: string, opts: Partial<THREE.MeshStandardMaterialParameters> 
   return m;
 };
 
-// 가슴 교표: 남색 방패 + 흰 테두리 (한 번만 그려서 모든 캐릭터가 같이 씀)
+// 가슴 교표: 흰 동그라미 위 영천중 교표 (한 번만 그려서 모든 캐릭터가 같이 씀)
 let emblemMat: THREE.MeshStandardMaterial | null = null;
 const getEmblemMat = () => {
   if (emblemMat) return emblemMat;
   const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 72;
+  c.width = 128;
+  c.height = 128;
   const g = c.getContext('2d');
-  if (g) {
-    const shield = (i: number) => {
-      g.beginPath();
-      g.moveTo(4 + i, 5 + i);
-      g.lineTo(60 - i, 5 + i);
-      g.lineTo(60 - i, 32);
-      g.quadraticCurveTo(60 - i, 56 - i * 0.6, 32, 68 - i);
-      g.quadraticCurveTo(4 + i, 56 - i * 0.6, 4 + i, 32);
-      g.closePath();
-    };
-    shield(0);
-    g.fillStyle = '#FFFFFF';
-    g.fill();
-    shield(5);
-    g.fillStyle = '#26326E';
-    g.fill();
-    g.fillStyle = '#FFFFFF';
-    g.font = '900 21px sans-serif';
-    g.textAlign = 'center';
-    g.fillText('YC', 32, 38);
-    g.fillRect(17, 45, 30, 3);
-  }
+  if (g) drawEmblemBadge(g, 64, 64, 62);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   emblemMat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.4, roughness: 0.6 });
   return emblemMat;
 };
