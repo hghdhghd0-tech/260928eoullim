@@ -17,10 +17,22 @@ export interface Motion {
   cheer: boolean;
   hopAt: number; // 이 시각(초)에 폴짝
   anger: number; // 0~1, 화난 정도(머리 위 김)
-  swingAt: number; // 이 시각(초)에 라켓 휘두르기(배드민턴)
+  swingAt: number; // 이 시각(초)에 라켓 휘두르기(배드민턴·탁구)
+  swingSide: number; // 탁구: 1 포핸드(라켓 든 손 쪽), -1 백핸드
+  juggle: boolean; // 탁구 라켓 위로 공 튀기기 자세
 }
 
-export const makeMotion = (): Motion => ({ walking: false, speed: 0, breath: 0, cheer: false, hopAt: -10, anger: 0, swingAt: -10 });
+export const makeMotion = (): Motion => ({
+  walking: false,
+  speed: 0,
+  breath: 0,
+  cheer: false,
+  hopAt: -10,
+  anger: 0,
+  swingAt: -10,
+  swingSide: 1,
+  juggle: false
+});
 
 // 라켓 스윙: 머리 위로 번쩍 들었다가(0.05초) 앞으로 휘두르고(0.2초) 제자리로
 export const SWING_TIME = 0.42;
@@ -32,6 +44,39 @@ const swingAngle = (st: number, rest: number) => {
   }
   return THREE.MathUtils.lerp(-0.35, rest, Math.min(1, (st - 0.2) / 0.22));
 };
+
+/*
+ * 탁구 라켓 든 팔(오른손, 캐릭터 기준 -x 쪽)의 방향. +z가 캐릭터 앞
+ * 포핸드: 바깥 뒤에서 몸 앞을 가로질러, 백핸드: 배 앞에서 바깥으로
+ */
+const DOWN = new THREE.Vector3(0, -1, 0);
+const nv = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).normalize();
+const PP = {
+  ready: nv(-0.42, -0.42, 0.8),
+  fhBack: nv(-0.92, -0.28, 0.05),
+  fhEnd: nv(0.5, 0.12, 0.85),
+  bhBack: nv(0.4, -0.45, 0.6),
+  bhEnd: nv(-0.8, 0.0, 0.6),
+  juggle: nv(-0.2, -0.75, 0.62)
+};
+export const PADDLE_SWING = 0.4;
+export const JUGGLE_PERIOD = 0.56; // 공 튀기기 한 번에 걸리는 시간(놀이 쪽 공과 맞춤)
+const JUGGLE_FWD = nv(-0.3, 0, 0.95);
+// 손에 쥔 라켓을 팔에 대해 얼마나 돌려 둘지: 라켓 면(빨강)이 out 쪽을 보고, 라켓 끝이 armDir 방향
+const paddleTwist = (armDir: THREE.Vector3, out: THREE.Vector3, tip: THREE.Vector3) => {
+  const qa = new THREE.Quaternion().setFromUnitVectors(DOWN, armDir);
+  const yg = tip.clone().negate();
+  const zg = out.clone().addScaledVector(yg, -out.dot(yg)).normalize();
+  const xg = new THREE.Vector3().crossVectors(yg, zg);
+  const qd = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xg, yg, zg));
+  return qa.invert().multiply(qd);
+};
+const PADDLE_Q_READY = paddleTwist(PP.ready, nv(0.15, 0.1, 1), PP.ready);
+const PADDLE_Q_JUGGLE = paddleTwist(PP.juggle, new THREE.Vector3(0, 1, 0), JUGGLE_FWD);
+// 공 튀기기 자세일 때 라켓 면 가운데(캐릭터 기준 좌표). 놀이 쪽에서 공 위치를 맞출 때 씀
+export const JUGGLE_BLADE = new THREE.Vector3(-0.31, 1.42, 0).addScaledVector(PP.juggle, 0.6).addScaledVector(JUGGLE_FWD, 0.2);
+const TMP_V = new THREE.Vector3();
+const TMP_Q = new THREE.Quaternion();
 
 export type CharacterPose = 'stand' | 'sit' | 'bench';
 
@@ -98,8 +143,10 @@ const G = {
   patch: new THREE.SphereGeometry(0.052, 6, 5),
   towel: new THREE.TorusGeometry(0.19, 0.045, 8, 18),
   towelEnd: new THREE.BoxGeometry(0.1, 0.22, 0.04),
-  paddle: new THREE.CylinderGeometry(0.1, 0.1, 0.02, 18),
-  handle: new THREE.BoxGeometry(0.035, 0.12, 0.03),
+  // 탁구 라켓(나무 판 + 앞 빨강·뒤 검정 고무 + 손잡이)
+  blade: new THREE.CylinderGeometry(0.135, 0.135, 0.012, 24),
+  rubber: new THREE.CylinderGeometry(0.128, 0.128, 0.008, 24),
+  handle: new THREE.BoxGeometry(0.042, 0.13, 0.034),
   whistle: new THREE.BoxGeometry(0.06, 0.035, 0.08),
   cord: new THREE.TorusGeometry(0.15, 0.008, 4, 18),
   phone: new THREE.BoxGeometry(0.1, 0.18, 0.022),
@@ -219,6 +266,7 @@ export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutra
   const head = useRef<THREE.Group>(null);
   const armL = useRef<THREE.Group>(null);
   const armR = useRef<THREE.Group>(null);
+  const paddleRef = useRef<THREE.Group>(null);
   const thighL = useRef<THREE.Group>(null);
   const thighR = useRef<THREE.Group>(null);
   const shinL = useRef<THREE.Group>(null);
@@ -287,8 +335,35 @@ export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutra
         // 휴대폰을 든 친구는 오른팔을 앞으로 들어 화면을 봄
         const holdPhone = look.prop === 'phone' && !walking;
         const racket = look.prop === 'racket';
+        const paddle = look.prop === 'paddle';
         const st = t - mo.swingAt;
-        if (racket && st >= 0 && st < SWING_TIME) {
+        if (paddle) {
+          // 탁구: 준비 자세 → 휘두르기(포핸드/백핸드) → 준비 자세, 또는 공 튀기기
+          const swinging = st >= 0 && st < PADDLE_SWING;
+          let k = 0.3;
+          if (swinging) {
+            const back = mo.swingSide < 0 ? PP.bhBack : PP.fhBack;
+            const end = mo.swingSide < 0 ? PP.bhEnd : PP.fhEnd;
+            if (st < 0.08) TMP_V.copy(PP.ready).lerp(back, st / 0.08);
+            else if (st < 0.22) {
+              const u = (st - 0.08) / 0.14;
+              TMP_V.copy(back).lerp(end, u * u * (3 - 2 * u));
+            } else TMP_V.copy(end).lerp(PP.ready, Math.min(1, (st - 0.22) / 0.18));
+            k = 1;
+          } else if (mo.juggle) {
+            // 공이 라켓에 닿는 순간 손목을 톡
+            const ph = (t / JUGGLE_PERIOD) % 1;
+            const flick = ph < 0.14 ? 1 - ph / 0.14 : ph > 0.9 ? (ph - 0.9) / 0.1 : 0;
+            TMP_V.copy(PP.juggle);
+            TMP_V.y += flick * 0.1;
+          } else {
+            TMP_V.copy(PP.ready);
+            TMP_V.y += swing * 0.12 + idle;
+          }
+          TMP_Q.setFromUnitVectors(DOWN, TMP_V.normalize());
+          armL.current.quaternion.slerp(TMP_Q, k);
+          paddleRef.current?.quaternion.slerp(mo.juggle && !swinging ? PADDLE_Q_JUGGLE : PADDLE_Q_READY, swinging ? 0.5 : 0.2);
+        } else if (racket && st >= 0 && st < SWING_TIME) {
           armL.current.rotation.x = swingAngle(st, -1.05);
           armL.current.rotation.z = -0.3;
         } else if (racket) {
@@ -297,9 +372,9 @@ export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutra
           armL.current.rotation.z = THREE.MathUtils.lerp(armL.current.rotation.z, -0.3 - idle, 0.2);
         } else armL.current.rotation.x = THREE.MathUtils.lerp(armL.current.rotation.x, -swing * 0.9, 0.4);
         armR.current.rotation.x = THREE.MathUtils.lerp(armR.current.rotation.x, holdPhone ? -1.2 : swing * 0.9, holdPhone ? 0.2 : 0.4);
-        if (!racket) armL.current.rotation.z = THREE.MathUtils.lerp(armL.current.rotation.z, -0.14 - idle - mo.breath * 0.12, 0.2);
+        if (!racket && !paddle) armL.current.rotation.z = THREE.MathUtils.lerp(armL.current.rotation.z, -0.14 - idle - mo.breath * 0.12, 0.2);
         armR.current.rotation.z = THREE.MathUtils.lerp(armR.current.rotation.z, holdPhone ? -0.32 : 0.14 + idle + mo.breath * 0.12, 0.2);
-        armL.current.rotation.y = 0;
+        if (!paddle) armL.current.rotation.y = 0;
         armR.current.rotation.y = 0;
       }
     }
@@ -451,10 +526,14 @@ export const Character: React.FC<CharacterProps> = ({ look, expression = 'neutra
           </group>
         </group>
       )}
-      {side === 1 && look.prop === 'paddle' && (
-        <group position={[0.02, -0.66, 0.06]} rotation={[0.3, 0, 0]}>
-          <mesh geometry={G.handle} material={mat('#B45309')} />
-          <mesh geometry={G.paddle} material={mat('#DC2626')} position={[0, -0.14, 0]} rotation={[Math.PI / 2, 0, 0]} />
+      {side === -1 && look.prop === 'paddle' && (
+        <group ref={paddleRef} position={[0, -0.6, 0]} quaternion={PADDLE_Q_READY}>
+          <mesh geometry={G.handle} material={mat('#C9935A', { roughness: 0.6 })} position={[0, -0.03, 0]} />
+          <group position={[0, -0.2, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <mesh geometry={G.blade} material={mat('#B7834F', { roughness: 0.6 })} castShadow />
+            <mesh geometry={G.rubber} material={mat('#DC2626', { roughness: 0.55 })} position={[0, 0.009, 0]} />
+            <mesh geometry={G.rubber} material={mat('#1F2937', { roughness: 0.55 })} position={[0, -0.009, 0]} />
+          </group>
         </group>
       )}
     </group>

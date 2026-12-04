@@ -20,9 +20,15 @@ import {
   Expression,
   extraDialogue,
   FIELD_TREES,
+  type MatchResult,
   NpcPlacement,
   npcPlacements,
+  pingpongIntro,
+  pingpongOutro,
   PLAYER_LOOK,
+  pointLostTalk,
+  pointWonTalk,
+  type PointTalk,
   SceneId,
   SceneLayout,
   SCENES,
@@ -39,7 +45,9 @@ import { TapMarker } from './props';
 import { buildGrid, findPath, Grid } from './path';
 import { BreathingPanel, BreathState, DialogueBox, SuitPicker } from './ui';
 import { portraitFor } from './portraits';
-import { BadmintonHud, BadmintonRig, MILESTONES, newGame, ShuttleIcon, type BActor, type BEvent, type BGame, type BUI } from './badminton';
+import { BadmintonHud, BadmintonRig, newGame, ShuttleIcon, type BActor, type BGame } from './badminton';
+import { MATCH_TO, newPingPong, PaddleIcon, PingPongHud, PingPongRig, type PGame } from './pingpong';
+import { MILESTONES, newRallyUI, type RallyEvent, type RallyUI } from './rally';
 
 /*
  * 입체 운동장·체육관 탐험 화면
@@ -48,6 +56,7 @@ import { BadmintonHud, BadmintonRig, MILESTONES, newGame, ShuttleIcon, type BAct
  * - 체육관 매트에서 도윤이와 6초 숨 고르기
  * - 다음 목적지는 발밑 노란 화살표·위쪽 나침반·빛기둥으로 안내(자동으로 데려가지 않음)
  * - 트랙 아래 잔디밭에서 민호와 배드민턴 랠리(쉬는 시간 이벤트, 점수와 상관없음)
+ * - 탁마관 탁구대에서 유찬이와 탁구 한 판(5점). 한 점마다·경기 뒤에 서로 마음을 읽고 말하기(점수와 상관없음)
  */
 
 const BADGE_ICONS = [Heart, Wind, Handshake, MessageCircle];
@@ -55,10 +64,15 @@ const POS_KEY = 'eoullim_world_pos';
 const SUIT_KEY = 'eoullim_world_suit';
 const TUTORIAL_KEY = 'eoullim_world_tutorial';
 const BADMINTON_KEY = 'eoullim_badminton_best';
+const PINGPONG_KEY = 'eoullim_pingpong_last';
 const PLAYER_R = 0.34;
 const MAX_SPEED = 5.4;
 
-type Mode = 'explore' | 'dialogue' | 'breathing' | 'fade' | 'banner' | 'badminton';
+type MiniKind = 'badminton' | 'pingpong';
+type Mode = 'explore' | 'dialogue' | 'breathing' | 'fade' | 'banner' | MiniKind;
+// 쉬는 시간 놀이(배드민턴·탁구) 중인지
+const isMini = (m: Mode): m is MiniKind => m === 'badminton' || m === 'pingpong';
+const MINI_FRIEND: Record<MiniKind, string> = { badminton: 'minho', pingpong: 'yuchan' };
 
 interface WorldState {
   scene: SceneId;
@@ -82,8 +96,9 @@ interface WorldState {
   doorLock: number;
   tap: { x: number; z: number; y: number; t: number };
   clock: number;
-  // 배드민턴: 내 스윙 시각, 놀이 중 친구 자리, 친구가 지금 보고 있는 방향
+  // 배드민턴·탁구: 내 스윙 시각·방향, 놀이 중 친구 자리, 친구가 지금 보고 있는 방향
   meSwing: number;
+  meSwingSide: number;
   actors: Record<string, BActor | undefined>;
   npcRot: Record<string, number>;
 }
@@ -258,6 +273,7 @@ export default function PlaygroundWorld({
     tap: { x: 0, z: 0, y: 0, t: -10 },
     clock: 0,
     meSwing: -10,
+    meSwingSide: 1,
     actors: {},
     npcRot: {}
   });
@@ -282,14 +298,35 @@ export default function PlaygroundWorld({
   const compassIcon = useRef<HTMLSpanElement>(null);
   const compassText = useRef<HTMLSpanElement>(null);
   const guideFlash = useRef(0);
-  // 배드민턴 이벤트
+  // 쉬는 시간 놀이: 배드민턴(game), 탁구(pgame)
   const game = useRef<BGame>(newGame(0));
-  const [bUI, setBUI] = useState<BUI>({ phase: 'intro', rally: 0, best: 0, ready: false, toast: null });
-  const [bubble, setBubble] = useState<{ text: string; key: number } | null>(null);
+  const pgame = useRef<PGame>(newPingPong(0));
+  const miniKind = useRef<MiniKind>('badminton');
+  const [bUI, setBUI] = useState<RallyUI>(newRallyUI(0));
+  const [bubble, setBubble] = useState<{ text: string; key: number; feel?: string } | null>(null);
+  const [meBubble, setMeBubble] = useState<{ text: string; key: number } | null>(null);
+  const [friendExpr, setFriendExpr] = useState<Expression | null>(null);
   const todayBest = useRef(0);
+  // 탁구: 지금 고르는 한마디, 따뜻한 한마디 수, 놀이 안 예약 타이머
+  const pointTalk = useRef<PointTalk | null>(null);
+  const chipList = useRef<PointTalk['chips']>([]);
+  const kindWords = useRef(0);
+  const missCount = useRef(0);
+  const talkTimers = useRef<number[]>([]);
+  const later = useCallback((ms: number, fn: () => void) => {
+    talkTimers.current.push(window.setTimeout(fn, ms));
+  }, []);
+  const clearLater = useCallback(() => {
+    talkTimers.current.forEach((id) => window.clearTimeout(id));
+    talkTimers.current = [];
+  }, []);
   // 시험용 빌드(--mode test)에서만 자동 시험을 위해 놀이 상태를 열어 둠(배포 빌드에서는 빠짐)
   useEffect(() => {
-    if (import.meta.env.MODE === 'test') (window as unknown as { __bgame?: typeof game }).__bgame = game;
+    if (import.meta.env.MODE === 'test') {
+      const win = window as unknown as { __bgame?: typeof game; __pgame?: typeof pgame };
+      win.__bgame = game;
+      win.__pgame = pgame;
+    }
   }, []);
   const breath = useRef<BreathState>({ value: 0, pressed: false, anger: 1 });
   const containerRef = useRef<HTMLDivElement>(null);
@@ -331,6 +368,11 @@ export default function PlaygroundWorld({
       }
       if (npcId === 'minho') {
         openDialogue(badmintonIntro(Number(safeGet(BADMINTON_KEY)) || 0), 'minho');
+        return;
+      }
+      if (npcId === 'yuchan') {
+        const last = safeGet(PINGPONG_KEY);
+        openDialogue(pingpongIntro(last === 'win' || last === 'lose' ? last : null), 'yuchan');
         return;
       }
       const st = stationOfNpc(npcId, current);
@@ -390,98 +432,211 @@ export default function PlaygroundWorld({
     openDialogue(current > 1 ? AFTER_BREATH_AGAIN : AFTER_BREATH, 'doyun');
   }, [breathDone, onBreathDone, placements, current, openDialogue]);
 
-  /* ---------- 배드민턴 이벤트 ---------- */
+  /* ---------- 쉬는 시간 놀이(배드민턴·탁구) ---------- */
 
-  const startBadminton = useCallback(() => {
-    const w = world.current;
-    setDialogue(null);
-    w.talkWith = null;
-    setFade(true);
-    setMode('fade');
-    window.setTimeout(() => {
-      const best = Number(safeGet(BADMINTON_KEY)) || 0;
-      game.current = newGame(best);
-      todayBest.current = 0;
-      w.target = null;
-      w.pendingTalk = null;
-      w.joy = { active: false, x: 0, y: 0 };
-      w.keys.clear();
-      setBUI({ phase: 'intro', rally: 0, best, ready: false, toast: null });
-      setBubble(null);
-      setMode('badminton');
-      window.setTimeout(() => setFade(false), 80);
-    }, 300);
-  }, [setMode]);
+  const startMini = useCallback(
+    (kind: MiniKind) => {
+      const w = world.current;
+      setDialogue(null);
+      w.talkWith = null;
+      setFade(true);
+      setMode('fade');
+      window.setTimeout(() => {
+        miniKind.current = kind;
+        clearLater();
+        if (kind === 'badminton') {
+          const best = Number(safeGet(BADMINTON_KEY)) || 0;
+          game.current = newGame(best);
+          setBUI(newRallyUI(best));
+        } else {
+          pgame.current = newPingPong(0);
+          kindWords.current = 0;
+          missCount.current = 0;
+          pointTalk.current = null;
+          setBUI({ ...newRallyUI(0), score: { me: 0, fr: 0, to: MATCH_TO, friend: '유찬' } });
+        }
+        todayBest.current = 0;
+        w.target = null;
+        w.pendingTalk = null;
+        w.joy = { active: false, x: 0, y: 0 };
+        w.keys.clear();
+        setBubble(null);
+        setMeBubble(null);
+        setFriendExpr(null);
+        setMode(kind);
+        window.setTimeout(() => setFade(false), 80);
+      }, 300);
+    },
+    [setMode, clearLater]
+  );
 
-  const exitBadminton = useCallback(() => {
+  const exitMini = useCallback(() => {
     const w = world.current;
-    const g = game.current;
-    const today = Math.max(todayBest.current, g.rally);
-    const best = Math.max(Number(safeGet(BADMINTON_KEY)) || 0, g.best, today);
-    safeSet(BADMINTON_KEY, String(best));
+    const kind = miniKind.current;
+    const friend = MINI_FRIEND[kind];
+    clearLater();
+    let outro: DialogueLine[];
+    if (kind === 'badminton') {
+      const g = game.current;
+      const today = Math.max(todayBest.current, g.rally);
+      const best = Math.max(Number(safeGet(BADMINTON_KEY)) || 0, g.best, today);
+      safeSet(BADMINTON_KEY, String(best));
+      outro = badmintonOutro(best, today);
+    } else {
+      const g = pgame.current;
+      const result: MatchResult | null = g.over ? (g.score.me >= MATCH_TO ? 'win' : 'lose') : null;
+      if (result) safeSet(PINGPONG_KEY, result);
+      outro = pingpongOutro(result, g.score.me, g.score.fr, kindWords.current);
+    }
     sound.playClick();
     setFade(true);
     setMode('fade');
     window.setTimeout(() => {
-      delete w.actors.minho;
+      delete w.actors[friend];
       w.meSwing = -10;
       w.joy = { active: false, x: 0, y: 0 };
       w.keys.clear();
-      // 민호 오른쪽 옆에 나란히: 대화 카메라가 트랙 쪽에서 두 사람을 비춤(나무에 가리지 않게)
-      const m = placements.find((p) => p.id === 'minho');
-      if (m) w.pos.set(m.x + 1.45, 0, m.z - 0.15);
+      const m = placements.find((p) => p.id === friend);
+      if (m && kind === 'badminton') {
+        // 민호 오른쪽 옆에 나란히: 대화 카메라가 트랙 쪽에서 두 사람을 비춤(나무에 가리지 않게)
+        w.pos.set(m.x + 1.45, 0, m.z - 0.15);
+      } else if (m) {
+        // 유찬이 앞(체육관 앞쪽)에 서서 마주 보고 이야기
+        w.pos.set(m.x - 0.5, groundY(SCENES[w.scene], m.x - 0.5, m.z + 1.4), m.z + 1.4);
+      }
       w.vel.set(0, 0);
       w.snapCam = true;
-      w.cheerUntil.minho = performance.now() + 1400;
+      if (kind === 'badminton') w.cheerUntil.minho = performance.now() + 1400;
       setBubble(null);
-      openDialogue(badmintonOutro(best, today), 'minho');
+      setMeBubble(null);
+      setFriendExpr(null);
+      setBUI((u) => ({ ...u, chips: null }));
+      openDialogue(outro, friend);
       window.setTimeout(() => setFade(false), 80);
     }, 300);
-  }, [placements, openDialogue, setMode]);
+  }, [placements, openDialogue, setMode, clearLater]);
 
   const toastTimer = useRef(0);
   const bubbleTimer = useRef(0);
-  const showToast = useCallback((text: string, big = false) => {
+  const showToast = useCallback((text: string, big = false, low = false) => {
     window.clearTimeout(toastTimer.current);
-    setBUI((u) => ({ ...u, toast: { text, key: Date.now(), big } }));
+    setBUI((u) => ({ ...u, toast: { text, key: Date.now(), big, low } }));
     toastTimer.current = window.setTimeout(() => setBUI((u) => ({ ...u, toast: null })), big ? 1700 : 1100);
   }, []);
-  const say = useCallback((text: string) => {
+  const say = useCallback((text: string, feel?: string, ms = 2200) => {
     window.clearTimeout(bubbleTimer.current);
-    setBubble({ text, key: Date.now() });
-    bubbleTimer.current = window.setTimeout(() => setBubble(null), 2200);
+    setBubble({ text, key: Date.now(), feel });
+    bubbleTimer.current = window.setTimeout(() => setBubble(null), ms);
+  }, []);
+  const meBubbleTimer = useRef(0);
+  const sayMe = useCallback((text: string) => {
+    window.clearTimeout(meBubbleTimer.current);
+    setMeBubble({ text, key: Date.now() });
+    meBubbleTimer.current = window.setTimeout(() => setMeBubble(null), 2000);
   }, []);
   useEffect(
     () => () => {
       window.clearTimeout(toastTimer.current);
       window.clearTimeout(bubbleTimer.current);
+      window.clearTimeout(meBubbleTimer.current);
+      talkTimers.current.forEach((id) => window.clearTimeout(id));
     },
     []
   );
 
+  // 지금 놀이의 진행 상태(배드민턴/탁구 공통으로 phase·swingReq를 씀)
+  const activeGame = useCallback((): BGame | PGame => (miniKind.current === 'pingpong' ? pgame.current : game.current), []);
+
   // 안내 카드에서 [시작!](또는 스페이스)
   const beginRally = useCallback(() => {
-    if (game.current.phase !== 'intro') return;
+    const g = activeGame();
+    if (g.phase !== 'intro') return;
     sound.playClick();
-    game.current.phase = 'serve';
+    g.phase = 'serve';
     setBUI((u) => ({ ...u, phase: 'serve' }));
-    say('내가 받기 좋게 보내 줄게!');
-  }, [say]);
+    say(miniKind.current === 'pingpong' ? '좋아, 간다! 공 오는 쪽으로 움직여!' : '내가 받기 좋게 보내 줄게!');
+  }, [say, activeGame]);
 
-  const onBadmintonEvent = useCallback(
-    (e: BEvent) => {
+  /* 탁구: 한 점이 끝나면 유찬이 마음을 보여 주고 한마디 고르기 */
+  const presentTalk = useCallback(
+    (talk: PointTalk) => {
+      pointTalk.current = talk;
+      setFriendExpr(talk.expr);
+      say(talk.say, talk.feel, 2600);
+      const list = [...talk.chips].sort(() => Math.random() - 0.5);
+      chipList.current = list;
+      later(650, () =>
+        setBUI((u) => ({
+          ...u,
+          chips: list.map((c) => c.label),
+          chipsTitle: (
+            <>
+              유찬이 마음: <b className="text-amber-300">{talk.feel}</b> · 뭐라고 말할까요?
+            </>
+          )
+        }))
+      );
+    },
+    [say, later]
+  );
+
+  const chooseChip = useCallback(
+    (i: number) => {
+      const c = chipList.current[i];
+      const talk = pointTalk.current;
+      const g = pgame.current;
+      if (!c || !talk || g.phase !== 'dead') return;
+      sound.playClick();
+      chipList.current = [];
+      setBUI((u) => ({ ...u, chips: null }));
+      sayMe(c.label);
+      later(850, () => {
+        setFriendExpr(c.replyExpr);
+        say(c.reply, undefined, 2000);
+        if (c.good) {
+          kindWords.current += 1;
+          setBUI((u) => ({ ...u, hint: '좋아요! 곧 다음 서브' }));
+          if (c.replyExpr === 'happy') world.current.cheerUntil.yuchan = performance.now() + 900;
+          g.deadUntil = g.now + 1.5;
+          later(1500, () => setFriendExpr(null));
+        } else {
+          // 상대 마음을 다치게 하는 말: 유찬이 반응을 보고 다시 골라 보기
+          g.deadUntil = g.now + 9;
+          setBUI((u) => ({ ...u, hint: <span className="text-amber-600">{talk.hint}</span> }));
+          later(1600, () => {
+            const good = talk.chips.filter((x) => x.good);
+            chipList.current = good;
+            setBUI((u) => ({ ...u, chips: good.map((x) => x.label), chipsTitle: '다시 말해 볼까요?' }));
+          });
+        }
+      });
+    },
+    [say, sayMe, later]
+  );
+
+  const onMiniEvent = useCallback(
+    (e: RallyEvent) => {
       const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)];
+      const pp = miniKind.current === 'pingpong';
       switch (e.type) {
         case 'ready':
           setBUI((u) => ({ ...u, ready: e.ready }));
           break;
         case 'phase':
-          setBUI((u) => ({ ...u, phase: e.phase, rally: e.phase === 'serve' ? 0 : u.rally }));
+          setBUI((u) => ({ ...u, phase: e.phase, rally: e.phase === 'serve' ? 0 : u.rally, ...(e.phase !== 'dead' ? { chips: null, hint: null } : {}) }));
+          if (pp && e.phase === 'serve') setFriendExpr(null);
           break;
         case 'hit': {
           sound.playClick();
           todayBest.current = Math.max(todayBest.current, e.rally);
           setBUI((u) => ({ ...u, rally: e.rally, best: Math.max(u.best, e.rally) }));
+          if (pp) {
+            if (e.by === 'me' && e.smash) {
+              showToast('나이스 타이밍!');
+              if (Math.random() < 0.4) say('오, 빠르다!');
+            } else if (e.by === 'me' && e.rally === 1 && missCount.current === 0) say('좋아, 그렇게!');
+            break;
+          }
           if (MILESTONES.includes(e.rally)) {
             const lines: Record<number, [string, string]> = {
               10: ['랠리 10번!', '우리 호흡 잘 맞는다!'],
@@ -506,6 +661,39 @@ export default function PlaygroundWorld({
           break;
         }
         case 'miss': {
+          if (pp && e.score) {
+            const sc = e.score;
+            setBUI((u) => ({ ...u, score: u.score ? { ...u.score, me: sc.me, fr: sc.fr } : u.score }));
+            if (sc.me >= MATCH_TO || sc.fr >= MATCH_TO) {
+              // 한 판 끝: 잠깐 결과를 보여 주고 경기 뒤 대화로
+              const win = sc.me >= MATCH_TO;
+              sound.playSuccess();
+              showToast(win ? `${sc.me} : ${sc.fr} 내가 이겼다!` : `${sc.me} : ${sc.fr} 유찬이가 이겼다!`, true, true);
+              setBUI((u) => ({ ...u, hint: '경기 끝! 유찬이와 이야기해 봐요' }));
+              setFriendExpr(win ? 'worried' : 'happy');
+              if (win) say('아… 졌다.', '😞 속상함', 2400);
+              else {
+                say('이겼다!', '😆 기쁨', 2400);
+                world.current.cheerUntil.yuchan = performance.now() + 1600;
+              }
+              later(2600, exitMini);
+              break;
+            }
+            if (e.by === 'friend') {
+              presentTalk(pointWonTalk(sc.me, sc.fr, e.rally));
+            } else {
+              missCount.current += 1;
+              world.current.cheerUntil.yuchan = performance.now() + 1100;
+              // 처음 몇 번은 왜 놓쳤는지 짧게 알려 줌
+              if (missCount.current <= 3) {
+                const tip =
+                  e.reason === 'far' ? '노란 동그라미 앞으로 먼저 가 있어요' : e.reason === 'noswing' ? '공이 가까이 오면 [치기!]를 눌러요' : '공이 라켓 앞에 왔을 때 톡!';
+                setBUI((u) => ({ ...u, hint: <span className="text-amber-600">팁: {tip}</span> }));
+              }
+              presentTalk(pointLostTalk());
+            }
+            break;
+          }
           setBUI((u) => ({ ...u, best: Math.max(u.best, e.rally) }));
           const prev = Number(safeGet(BADMINTON_KEY)) || 0;
           if (e.rally > prev) safeSet(BADMINTON_KEY, String(e.rally));
@@ -516,7 +704,7 @@ export default function PlaygroundWorld({
         }
       }
     },
-    [say, showToast]
+    [say, showToast, presentTalk, later, exitMini]
   );
 
   const runAction = useCallback(
@@ -545,11 +733,14 @@ export default function PlaygroundWorld({
           guideFlash.current = performance.now();
           break;
         case 'badminton':
-          startBadminton();
+          startMini('badminton');
+          break;
+        case 'pingpong':
+          startMini('pingpong');
           break;
       }
     },
-    [dialogue, closeDialogue, enterStage, startBreathing, startBadminton]
+    [dialogue, closeDialogue, enterStage, startBreathing, startMini]
   );
 
   /* ---------- 장면 이동(문) ---------- */
@@ -691,12 +882,18 @@ export default function PlaygroundWorld({
     const down = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      const playing = world.current.mode === 'badminton';
-      // 배드민턴: 스페이스·엔터·J로 치기
+      const playing = isMini(world.current.mode);
+      // 배드민턴·탁구: 스페이스·엔터·J로 치기
       if (playing && (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyJ')) {
         e.preventDefault();
-        if (game.current.phase === 'intro') beginRally();
-        else game.current.swingReq = true;
+        const g = activeGame();
+        if (g.phase === 'intro') beginRally();
+        else g.swingReq = true;
+        return;
+      }
+      // 탁구: 숫자 1~3으로 한마디 고르기
+      if (playing && miniKind.current === 'pingpong' && /^Digit[1-3]$/.test(e.code)) {
+        chooseChip(Number(e.code.slice(5)) - 1);
         return;
       }
       const k = keyMap[e.code];
@@ -716,7 +913,7 @@ export default function PlaygroundWorld({
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, [beginRally]);
+  }, [beginRally, activeGame, chooseChip]);
 
   useEffect(() => {
     if (!full) return;
@@ -779,7 +976,7 @@ export default function PlaygroundWorld({
       : 'linear-gradient(180deg, #E6DCCF 0%, #F3ECE2 60%, #F8F4EE 100%)';
 
   const beacon = (() => {
-    if (mode === 'dialogue' || mode === 'breathing' || mode === 'badminton') return null;
+    if (mode === 'dialogue' || mode === 'breathing' || isMini(mode)) return null;
     if (targetHere) {
       const a = talkAnchor(target.npcs[0], current, placements);
       if (!a) return null;
@@ -811,14 +1008,45 @@ export default function PlaygroundWorld({
       )
     });
   }
-  if (mode === 'badminton' && bubble) {
+  if (mode === 'pingpong' && bubble) {
+    // 탁구: 유찬이 머리 오른쪽 옆에(위쪽 점수판을 가리지 않게)
     labelItems.push({
-      id: 'minho',
+      id: 'yuchan',
+      node: (
+        <div className="relative w-0 h-0">
+          <span
+            key={bubble.key}
+            className="world-pop absolute left-[44px] top-[6px] flex flex-col items-start px-3.5 py-2 rounded-2xl bg-white text-slate-800 text-sm font-bold shadow-lg whitespace-nowrap"
+          >
+            {bubble.feel && <span className="mb-1 px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 text-[11px] font-black">{bubble.feel}</span>}
+            {bubble.text}
+            <span className="absolute -left-1.5 top-4 w-3 h-3 rotate-45 bg-white" />
+          </span>
+        </div>
+      )
+    });
+  } else if (isMini(mode) && bubble) {
+    labelItems.push({
+      id: MINI_FRIEND[mode],
       node: (
         <div className="flex flex-col items-center pb-16">
-          <span key={bubble.key} className="world-pop relative px-3.5 py-2 rounded-2xl bg-white text-slate-800 text-sm font-bold shadow-lg whitespace-nowrap">
+          <span key={bubble.key} className="world-pop relative flex flex-col items-center px-3.5 py-2 rounded-2xl bg-white text-slate-800 text-sm font-bold shadow-lg whitespace-nowrap">
+            {bubble.feel && <span className="mb-1 px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 text-[11px] font-black">{bubble.feel}</span>}
             {bubble.text}
             <span className="absolute left-1/2 -bottom-1.5 -ml-1.5 w-3 h-3 rotate-45 bg-white" />
+          </span>
+        </div>
+      )
+    });
+  }
+  if (isMini(mode) && meBubble) {
+    labelItems.push({
+      id: 'me',
+      node: (
+        <div className="flex flex-col items-center pb-2">
+          <span key={meBubble.key} className="world-pop relative px-3.5 py-2 rounded-2xl bg-emerald-500 text-white text-sm font-bold shadow-lg whitespace-nowrap">
+            {meBubble.text}
+            <span className="absolute left-1/2 -bottom-1.5 -ml-1.5 w-3 h-3 rotate-45 bg-emerald-500" />
           </span>
         </div>
       )
@@ -880,6 +1108,7 @@ export default function PlaygroundWorld({
                 breathDone={breathDone}
                 line={line}
                 mode={mode}
+                exprOverride={isMini(mode) && p.id === MINI_FRIEND[mode] ? friendExpr : null}
                 reg={labels}
                 onTap={onNpcTap}
               />
@@ -893,7 +1122,17 @@ export default function PlaygroundWorld({
               active={mode === 'badminton'}
               idle={placements.find((p) => p.id === 'minho' && p.scene === 'field') ?? null}
               juggle={mode === 'explore' || mode === 'banner'}
-              onEvent={onBadmintonEvent}
+              onEvent={onMiniEvent}
+            />
+          )}
+          {scene === 'gym' && (
+            <PingPongRig
+              world={world}
+              game={pgame}
+              active={mode === 'pingpong'}
+              idle={placements.find((p) => p.id === 'yuchan' && p.scene === 'gym') ?? null}
+              juggle={mode === 'explore' || mode === 'banner'}
+              onEvent={onMiniEvent}
             />
           )}
           <TapMarker get={() => world.current.tap} />
@@ -936,7 +1175,7 @@ export default function PlaygroundWorld({
 
         <div
           data-hud
-          className={`absolute right-3 top-3 sm:right-4 sm:top-4 z-20 flex items-center gap-1.5 bg-white/90 backdrop-blur rounded-full shadow-md px-3 py-2 ${mode === 'badminton' ? 'hidden' : ''}`}
+          className={`absolute right-3 top-3 sm:right-4 sm:top-4 z-20 flex items-center gap-1.5 bg-white/90 backdrop-blur rounded-full shadow-md px-3 py-2 ${isMini(mode) ? 'hidden' : ''}`}
           aria-label={`배지 ${Math.min(current, 4)}개`}
         >
           {BADGE_ICONS.map((Icon, i) => {
@@ -1045,9 +1284,9 @@ export default function PlaygroundWorld({
 
         {/* 왼쪽 아래: 항상 보이는 가상 스틱(태블릿용) */}
         {mode === 'explore' && !pickingSuit && <VirtualStick world={world} onStart={stopAuto} />}
-        {mode === 'badminton' && bUI.phase !== 'intro' && <VirtualStick key="bstick" world={world} onStart={() => {}} horizontal />}
+        {isMini(mode) && bUI.phase !== 'intro' && <VirtualStick key="bstick" world={world} onStart={() => {}} horizontal />}
 
-        {/* 배드민턴 화면 */}
+        {/* 배드민턴·탁구 화면 */}
         {mode === 'badminton' && (
           <BadmintonHud
             ui={bUI}
@@ -1055,7 +1294,18 @@ export default function PlaygroundWorld({
               game.current.swingReq = true;
             }}
             onStart={beginRally}
-            onExit={exitBadminton}
+            onExit={exitMini}
+          />
+        )}
+        {mode === 'pingpong' && (
+          <PingPongHud
+            ui={bUI}
+            onSwing={() => {
+              pgame.current.swingReq = true;
+            }}
+            onStart={beginRally}
+            onExit={exitMini}
+            onChip={chooseChip}
           />
         )}
 
@@ -1468,8 +1718,8 @@ const PlayerActor: React.FC<{
     };
   }, [reg]);
   const motionRef = useRef<Motion>(makeMotion());
-  const playing = mode === 'badminton';
-  const look = useMemo(() => ({ ...PLAYER_LOOK(suit), ...(playing ? { prop: 'racket' as const } : {}) }), [suit, playing]);
+  const prop = mode === 'badminton' ? ('racket' as const) : mode === 'pingpong' ? ('paddle' as const) : null;
+  const look = useMemo(() => ({ ...PLAYER_LOOK(suit), ...(prop ? { prop } : {}) }), [suit, prop]);
   const dust = useRef<{ mesh: THREE.Mesh | null; life: number }[]>(Array.from({ length: 10 }, () => ({ mesh: null, life: 0 })));
   const dustMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#EFE4D2', transparent: true, opacity: 0.4, roughness: 1, depthWrite: false }), []);
   const lastDust = useRef(0);
@@ -1488,6 +1738,7 @@ const PlayerActor: React.FC<{
     m.breath = w.mode === 'breathing' ? breath.current.value : 0;
     m.cheer = performance.now() < (w.cheerUntil.me ?? 0);
     m.swingAt = w.meSwing;
+    m.swingSide = w.meSwingSide;
     const shouldSit = w.mode === 'breathing' && !!w.sit;
     if (shouldSit !== sitting) setSitting(shouldSit);
 
@@ -1546,7 +1797,7 @@ const npcHeadY = (p: NpcPlacement, current: number) => {
 };
 
 const npcEmote = (id: string, current: number): '!' | '…' | '♥' | 'event' | null => {
-  if (id === 'minho') return 'event'; // 쉬는 시간 배드민턴(선택)
+  if (id === 'minho' || id === 'yuchan') return 'event'; // 쉬는 시간 배드민턴·탁구(선택)
   if (current >= 4 && ['doyun', 'siwoo', 'junseo', 'taemin'].includes(id)) return '♥';
   const station = stationOfNpc(id, current);
   if (station === null) return null;
@@ -1562,8 +1813,12 @@ const NpcTag: React.FC<{ id: string; current: number; showEmote: boolean }> = ({
   return (
     <div className="flex flex-col items-center gap-1">
       {emote === 'event' && (
-        <span className="world-bob w-8 h-8 rounded-full flex items-center justify-center bg-white text-rose-500 shadow-lg ring-4 ring-rose-200/70">
-          <ShuttleIcon className="w-5 h-5" />
+        <span
+          className={`world-bob w-8 h-8 rounded-full flex items-center justify-center bg-white shadow-lg ring-4 ${
+            id === 'yuchan' ? 'text-orange-500 ring-orange-200/70' : 'text-rose-500 ring-rose-200/70'
+          }`}
+        >
+          {id === 'yuchan' ? <PaddleIcon className="w-5 h-5" /> : <ShuttleIcon className="w-5 h-5" />}
         </span>
       )}
       {emote && emote !== 'event' && (
@@ -1591,9 +1846,10 @@ const NpcActor: React.FC<{
   breathDone: boolean;
   line: DialogueLine | null;
   mode: Mode;
+  exprOverride: Expression | null; // 탁구 중 유찬이 표정(아쉬움·기쁨)
   reg: LabelRegistry;
   onTap: (id: string) => void;
-}> = ({ p, seed, world, current, breath, breathDone, line, mode, reg, onTap }) => {
+}> = ({ p, seed, world, current, breath, breathDone, line, mode, exprOverride, reg, onTap }) => {
   const group = useRef<THREE.Group>(null);
   const motionRef = useRef<Motion>(makeMotion());
   const speaker = SPEAKERS[p.id];
@@ -1618,6 +1874,7 @@ const NpcActor: React.FC<{
   let expression = baseExpr();
   if (mode === 'dialogue' && line?.speaker === p.id && line.expr) expression = line.expr;
   if (mode === 'breathing' && p.id === 'doyun') expression = breathExpr;
+  if (exprOverride) expression = exprOverride;
 
   const talking = mode === 'dialogue' && world.current.talkWith && (line?.speaker === p.id || (station !== null && STATIONS[station]?.npcs.includes(p.id)));
 
@@ -1626,8 +1883,8 @@ const NpcActor: React.FC<{
     const g = group.current;
     if (!g) return;
     const m = motionRef.current;
-    // 배드민턴 중: 같이 치는 친구만 코트로, 나머지는 잠깐 숨김(코트 옆 화면을 가리지 않게)
-    if (w.mode === 'badminton') {
+    // 배드민턴·탁구 중: 같이 치는 친구만 코트로, 나머지는 잠깐 숨김(놀이 화면을 가리지 않게)
+    if (isMini(w.mode)) {
       const ov = w.actors[p.id];
       g.visible = !!ov;
       if (!ov) return;
@@ -1636,12 +1893,15 @@ const NpcActor: React.FC<{
       m.walking = ov.speed > 0.35;
       m.speed = Math.min(1, ov.speed / MAX_SPEED);
       m.swingAt = ov.swingAt;
+      m.swingSide = ov.swingSide ?? 1;
       m.cheer = ov.cheer;
       m.anger = 0;
+      m.juggle = false;
       return;
     }
     g.visible = true;
     m.walking = false;
+    m.juggle = w.mode === 'explore' || w.mode === 'banner';
     const layout = SCENES[p.scene];
     g.position.set(p.x, groundY(layout, p.x, p.z), p.z);
     const dx = w.pos.x - p.x;
@@ -1729,8 +1989,8 @@ const Runtime: React.FC<{
     const dt = Math.min(rawDt, 0.05);
     const w = world.current;
     w.clock = st.clock.elapsedTime;
-    // 배드민턴 중에는 놀이 쪽(BadmintonRig)이 캐릭터와 카메라를 움직임
-    if (w.mode === 'badminton') {
+    // 배드민턴·탁구 중에는 놀이 쪽(Rig)이 캐릭터와 카메라를 움직임
+    if (isMini(w.mode)) {
       if (w.near !== null) {
         w.near = null;
         onNear(null);

@@ -118,6 +118,10 @@ export interface SceneLayout {
 // 트랙 아래 잔디밭 배드민턴 코트(쉬는 시간 이벤트). 네트는 x = netX에 z 방향으로 걸림
 export const COURT = { netX: 0.4, cz: 9.4, half: 4.0, halfW: 1.1, netH: 1.55 };
 
+// 탁마관 탁구대(쉬는 시간 탁구 이벤트). 긴 쪽이 x 방향. L 길이, W 너비, H 높이(실제 규격 2.74 × 1.525 × 0.76m)
+export const TT = { x: 7.0, z: 4.2, L: 2.74, W: 1.52, H: 0.76, netH: 0.155 };
+export const TT2 = { x: 7.0, z: -0.9 }; // 옆 탁구대(나란히, 탁구 화면을 가리지 않게 조금 떨어뜨림)
+
 // 운동장 나무 위치(충돌 판정도 같이 씀). 영천중학교 항공사진처럼 도로 쪽(앞)과 오른쪽에 나무 줄
 export const FIELD_TREES: { x: number; z: number; s: number; kind: 'round' | 'pine' | 'autumn' | 'yellow' }[] = [
   { x: -19.0, z: -4.8, s: 1.15, kind: 'pine' },
@@ -164,8 +168,8 @@ export const GYM: SceneLayout = {
   title: '탁마관',
   bounds: { minX: -13.3, maxX: 13.3, minZ: -8.55, maxZ: 8.7 },
   boxes: [
-    { minX: 6.0, maxX: 8.0, minZ: 3.6, maxZ: 4.8 }, // 탁구대 1
-    { minX: 9.6, maxX: 11.6, minZ: 3.6, maxZ: 4.8 }, // 탁구대 2
+    { minX: TT.x - TT.L / 2 - 0.05, maxX: TT.x + TT.L / 2 + 0.05, minZ: TT.z - TT.W / 2 - 0.05, maxZ: TT.z + TT.W / 2 + 0.05 }, // 탁구대 1
+    { minX: TT2.x - TT.L / 2 - 0.05, maxX: TT2.x + TT.L / 2 + 0.05, minZ: TT2.z - TT.W / 2 - 0.05, maxZ: TT2.z + TT.W / 2 + 0.05 }, // 탁구대 2
     { minX: 11.6, maxX: 13.4, minZ: 6.6, maxZ: 8.4 }, // 공 바구니
     { minX: -13.4, maxX: -12.2, minZ: -8.6, maxZ: -6.6 } // 매트 더미
   ],
@@ -293,7 +297,8 @@ export const npcPlacements = (current: number): NpcPlacement[] => {
       ? { id: 'taemin', scene: 'gym', x: 3.4, z: -2.9, facing: -0.5 }
       : { id: 'taemin', scene: 'field', x: 6, z: -8.25, facing: 0, pose: 'bench' },
     { id: 'gunwoo', scene: 'field', x: -14.4, z: 3.2, facing: 0.5 },
-    { id: 'yuchan', scene: 'gym', x: 8.8, z: 6.3, facing: Math.PI },
+    // 탁구대 끝에서 라켓 위로 공을 톡톡 튀기며 같이 칠 친구를 기다림(선택 이벤트)
+    { id: 'yuchan', scene: 'gym', x: TT.x + TT.L / 2 + 0.62, z: TT.z + 0.55, facing: -0.95 },
     // 배드민턴 코트 옆에서 혼자 셔틀콕을 튀기며 같이 칠 친구를 기다림(선택 이벤트)
     { id: 'minho', scene: 'field', x: 3.3, z: 10.95, facing: 0.35 }
   ];
@@ -308,7 +313,8 @@ export type DialogueAction =
   | { type: 'enter'; stage: number }
   | { type: 'breathe' }
   | { type: 'guide' } // 길 안내 화살표를 크게 깜빡여 보여 주기(학생이 직접 걸어감)
-  | { type: 'badminton' }; // 민호와 배드민턴 미니게임 시작
+  | { type: 'badminton' } // 민호와 배드민턴 미니게임 시작
+  | { type: 'pingpong' }; // 유찬이와 탁구 미니게임 시작
 
 export interface DialogueChoice {
   label: string;
@@ -599,12 +605,6 @@ export const extraDialogue = (id: string, current: number): DialogueLine[] => {
       { speaker: 'gunwoo', expr: 'calm', text: '실수한 친구한테 "괜찮아, 다음에 넣자!" 한마디면 [[분위기가 확]] 살아.', then: close }
     ];
   }
-  if (id === 'yuchan') {
-    return [
-      { speaker: 'yuchan', expr: 'happy', text: '탁구는 혼자서는 못 해. 상대가 잘 받을 수 있게 쳐 주는 게 [[랠리]]의 비밀이야.' },
-      { speaker: 'yuchan', expr: 'calm', text: '대화도 랠리랑 비슷해. 상대 말을 [[잘 받아 줘야]] 오래 이어지거든!', then: close }
-    ];
-  }
   return [];
 };
 
@@ -637,6 +637,156 @@ export const badmintonOutro = (best: number, today: number): DialogueLine[] => [
     then: close
   }
 ];
+
+/* ---------- 탁구 이벤트(선택) ---------- */
+
+// 탁마관 탁구대의 유찬이와 5점 먼저 내기 한 판. 이기든 지든 서로 마음을 읽고 말로 나누는 연습
+export type MatchResult = 'win' | 'lose';
+
+export const pingpongIntro = (last: MatchResult | null): DialogueLine[] => [
+  last === 'win'
+    ? { speaker: 'yuchan', expr: 'happy', text: '왔구나! 지난번엔 [[네가 이겼지]]? 이번엔 나도 열심히 해 볼게.' }
+    : last === 'lose'
+      ? { speaker: 'yuchan', expr: 'happy', text: '또 왔네! 지난번엔 내가 이겼지만, 오늘은 [[누가 이길지]] 몰라!' }
+      : { speaker: 'yuchan', expr: 'happy', text: '탁구는 혼자서는 못 해. 이기든 지든 [[같이 쳐 주는 친구]]가 있어야 재밌지!' },
+  {
+    speaker: 'yuchan',
+    expr: 'calm',
+    text: '[[5점]] 먼저 내는 한 판, 어때? 공이 오는 쪽으로 [[좌우로 움직여서]] 치면 돼. 한 점 끝날 때마다 서로 [[한마디씩]] 하기!',
+    choices: [
+      { label: '좋아, 한 판 하자!', action: { type: 'pingpong' } },
+      { label: '다음에 할게', action: close }
+    ]
+  }
+];
+
+const rematch: DialogueChoice[] = [
+  { label: '한 판 더 하자!', action: { type: 'pingpong' } },
+  { label: '오늘은 여기까지', action: close }
+];
+
+// 경기 뒤 대화: 이겼을 때는 진 친구 마음 알아주기, 졌을 때는 내 마음 말하기·이긴 친구 축하하기
+export const pingpongOutro = (result: MatchResult | null, me: number, fr: number, kindWords: number): DialogueLine[] => {
+  const thanks = kindWords > 0 ? ' 경기 중에 한마디씩 해 줘서 [[힘이 났어]].' : '';
+  if (result === 'win') {
+    return [
+      {
+        id: 'w',
+        speaker: 'yuchan',
+        expr: 'worried',
+        text: `와… [[${me} : ${fr}]]로 졌다. 이기고 싶었는데 솔직히 좀 [[속상하다]].`,
+        choices: [
+          { label: '아깝게 졌잖아! 마지막 랠리 진짜 잘 쳤어', action: goto('w_ok1') },
+          { label: '다음엔 네가 이길 수도 있어. 한 판 더 할래?', action: goto('w_ok2') },
+          { label: '역시 내가 이길 줄 알았어!', action: goto('w_no') }
+        ]
+      },
+      {
+        id: 'w_no',
+        speaker: 'yuchan',
+        expr: 'worried',
+        text: '음… 이긴 건 축하해. 그런데 그 말을 들으니까 [[더 속상해]]. 진 사람 마음도 한 번 생각해 줄래?',
+        choices: [{ label: '아, 미안. 다시 말해 볼게', action: goto('w') }]
+      },
+      { id: 'w_ok1', speaker: 'yuchan', expr: 'happy', text: '그렇게 말해 주니까 속상한 마음이 [[스르르 풀린다]]. 고마워!', then: goto('w_end') },
+      { id: 'w_ok2', speaker: 'yuchan', expr: 'happy', text: '좋아! 그 말 들으니까 [[다시 힘이 나]]. 다음엔 나도 쉽게 안 질 거야!', then: goto('w_end') },
+      {
+        id: 'w_end',
+        speaker: 'yuchan',
+        expr: 'calm',
+        text: `이겼을 때 진 친구 마음을 알아주면, [[다음 판도 같이]] 칠 수 있어.${thanks}`,
+        choices: rematch
+      }
+    ];
+  }
+  if (result === 'lose') {
+    return [
+      {
+        id: 'l',
+        speaker: 'yuchan',
+        expr: 'calm',
+        text: `[[${fr} : ${me}]], 내가 이겼다! 그런데… 너 [[괜찮아]]? 지금 기분이 어때?`,
+        choices: [
+          { label: '솔직히 좀 속상해. 그래도 재밌었어', action: goto('l_feel') },
+          { label: '축하해! 너 공 진짜 잘 치더라', action: goto('l_yay') },
+          { label: '에이, 재미없어. 다시는 안 해!', action: goto('l_no') }
+        ]
+      },
+      {
+        id: 'l_no',
+        speaker: 'yuchan',
+        expr: 'worried',
+        text: '앗… 많이 속상했구나. 화내는 것보다 [["속상해"라고 말해 주면]] 내가 네 마음을 더 잘 알 수 있어.',
+        choices: [{ label: '응… 사실 좀 속상했어', action: goto('l_feel') }]
+      },
+      {
+        id: 'l_feel',
+        speaker: 'yuchan',
+        expr: 'calm',
+        text: '말해 줘서 고마워. 나도 지면 엄청 속상해. 그래도 너 [[마지막 랠리]]는 진짜 잘 받았어!',
+        then: goto('l_end')
+      },
+      { id: 'l_yay', speaker: 'yuchan', expr: 'happy', text: '고마워! 지고도 축하해 주는 거, 그게 [[진짜 멋진 거]]야.', then: goto('l_end') },
+      {
+        id: 'l_end',
+        speaker: 'yuchan',
+        expr: 'happy',
+        text: `이기든 지든 [[서로 마음을 알아주면]] 또 같이 치고 싶어져.${thanks}`,
+        choices: rematch
+      }
+    ];
+  }
+  // 한 판을 다 치기 전에 그만둔 경우
+  return [
+    {
+      speaker: 'yuchan',
+      expr: 'happy',
+      text: me + fr > 0 ? `벌써 가? 오늘은 [[${me} : ${fr}]]까지 쳤네. 다음엔 끝까지 쳐 보자!` : '괜찮아, 언제든 또 와. 탁구대는 [[늘 여기]] 있으니까!',
+      then: close
+    }
+  ];
+};
+
+// 한 점이 끝날 때 고르는 한마디. good: 마음을 알아주거나 내 마음을 말하는 말, bad: 상대 마음을 다치게 하는 말
+export interface PointTalk {
+  feel: string; // 유찬이 마음(이모지 + 이름)
+  say: string; // 유찬이 말풍선
+  expr: Expression;
+  chips: { label: string; good: boolean; reply: string; replyExpr: Expression }[];
+  hint: string; // 나쁜 말을 골랐을 때 다시 생각해 보게 하는 안내
+}
+
+const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+
+// 내가 점수를 냈을 때(유찬이가 놓침): 아쉬워하는 친구에게 건네는 말
+export const pointWonTalk = (meScore: number, frScore: number, rally: number): PointTalk => {
+  const behind = meScore - frScore >= 2;
+  const long = rally >= 6;
+  return {
+    feel: behind ? '😞 속상함' : '😣 아쉬움',
+    say: behind ? '으… 자꾸 놓치네.' : long ? '아, 그걸 놓치다니!' : pick(['아… 아깝다!', '앗, 놓쳤다!']),
+    expr: 'worried',
+    chips: [
+      { label: long ? '방금 랠리 진짜 길었다!' : '아깝다! 거의 받았어', good: true, reply: pick(['그치? 다음엔 꼭 받는다!', '고마워! 힘 난다']), replyExpr: 'happy' },
+      { label: '괜찮아, 다음 거 받자!', good: true, reply: '응, 고마워. 다시 집중!', replyExpr: 'happy' },
+      { label: pick(['또 놓쳤네~ 내가 너무 잘하나?', '내 공은 못 받지?']), good: false, reply: '…그렇게 말하면 더 속상해.', replyExpr: 'worried' }
+    ],
+    hint: '유찬이 마음은 어땠을까요? 다시 말해 봐요'
+  };
+};
+
+// 유찬이가 점수를 냈을 때(내가 놓침): 기뻐하는 친구를 축하하거나 내 마음을 말로 하기
+export const pointLostTalk = (): PointTalk => ({
+  feel: '😆 기쁨',
+  say: pick(['앗싸, 들어갔다!', '좋았어!', '오, 이번 건 잘 쳤다!']),
+  expr: 'happy',
+  chips: [
+    { label: '나이스 샷!', good: true, reply: '고마워! 너도 아까 공 좋았어.', replyExpr: 'happy' },
+    { label: '아, 속상해! 다음엔 받을게', good: true, reply: '그 마음 알아. 나도 아까 그랬어. 다음 거 가자!', replyExpr: 'calm' },
+    { label: '에이, 운이 좋았네', good: false, reply: '음… 나 진짜 열심히 친 건데.', replyExpr: 'worried' }
+  ],
+  hint: '친구가 잘한 것도 인정해 볼까요? 다시 말해 봐요'
+});
 
 export const AFTER_BREATH: DialogueLine[] = [
   { speaker: 'doyun', expr: 'calm', text: '어? 진짜 좀 가라앉았다. 가슴이 아까보다 [[덜 뜨거워]].' },

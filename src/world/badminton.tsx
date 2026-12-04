@@ -1,10 +1,10 @@
 import React, { useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { AnimatePresence, motion } from 'motion/react';
-import { MoveHorizontal, Target, X } from 'lucide-react';
+import { MoveHorizontal, Target } from 'lucide-react';
 import { COURT, type NpcPlacement } from './data';
 import { M, useCanvasTexture } from './props';
+import { RallyHud, type RallyEvent, type RallyHudConfig, type RallyPhase, type RallyUI } from './rally';
 
 /*
  * 쉬는 시간 이벤트: 민호와 배드민턴 랠리(선택 활동, 수업 점수와 상관없음)
@@ -26,7 +26,6 @@ const FR_SPEED = 6.4;
 const REACH = 1.1; // 라켓이 닿는 가로 거리
 const REACH_Y = 3.1;
 const HIT_WINDOW = 0.3; // [치기!]를 누른 뒤 이만큼은 '휘두르는 중'
-export const MILESTONES = [10, 20, 30, 50];
 
 export const toWorldX = (u: number) => COURT.netX - u;
 // 네트 쪽을 보되 카메라 쪽으로 살짝 돌려서 얼굴이 보이게
@@ -47,7 +46,7 @@ export interface Shot {
   smash: boolean;
 }
 
-export type BPhase = 'intro' | 'serve' | 'play' | 'dead';
+export type BPhase = RallyPhase;
 
 export interface BGame {
   phase: BPhase;
@@ -66,11 +65,7 @@ export interface BGame {
   lastShotSmash: boolean;
 }
 
-export type BEvent =
-  | { type: 'hit'; by: 'me' | 'friend'; rally: number; smash: boolean }
-  | { type: 'miss'; by: 'me' | 'friend'; rally: number; smash: boolean }
-  | { type: 'phase'; phase: BPhase }
-  | { type: 'ready'; ready: boolean };
+export type BEvent = RallyEvent;
 
 export const newGame = (best: number): BGame => ({
   phase: 'intro',
@@ -114,6 +109,7 @@ export interface BActor {
   speed: number;
   swingAt: number;
   cheer: boolean;
+  swingSide?: number; // 탁구: 1 포핸드, -1 백핸드
 }
 
 export interface BWorldLink {
@@ -123,6 +119,7 @@ export interface BWorldLink {
   joy: { active: boolean; x: number; y: number };
   keys: Set<string>;
   meSwing: number;
+  meSwingSide: number;
   actors: Record<string, BActor | undefined>;
   npcRot: Record<string, number>;
   cheerUntil: Record<string, number>;
@@ -494,13 +491,7 @@ export const BadmintonRig: React.FC<RigProps> = ({ world, game, active, idle, ju
 
 /* ---------- 화면 UI(점수판·치기 버튼·안내) ---------- */
 
-export interface BUI {
-  phase: BPhase;
-  rally: number;
-  best: number;
-  ready: boolean;
-  toast: { text: string; key: number; big: boolean } | null;
-}
+export type BUI = RallyUI;
 
 const RacketIcon: React.FC<{ className?: string }> = ({ className }) => (
   <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
@@ -518,175 +509,37 @@ export const ShuttleIcon: React.FC<{ className?: string }> = ({ className }) => 
   </svg>
 );
 
+const HUD: RallyHudConfig = {
+  badge: '쉬는 시간 이벤트',
+  title: '민호와 배드민턴 랠리',
+  icon: <ShuttleIcon className="w-full h-full" />,
+  swingIcon: <RacketIcon className="w-9 h-9" />,
+  steps: [
+    { icon: <MoveHorizontal className="w-5 h-5" />, tone: 'slate', text: '왼쪽 아래 스틱으로 좌우로 움직여요' },
+    { icon: <Target className="w-5 h-5" />, tone: 'amber', text: '노란 동그라미가 셔틀콕이 떨어질 곳이에요' },
+    { icon: <RacketIcon className="w-5 h-5" />, tone: 'emerald', text: '가까이 오면 오른쪽 아래 [치기!]를 톡!' }
+  ],
+  goal: (
+    <>
+      이기는 게임이 아니에요. 둘이 함께 <b>10번 → 20번 → 30번</b> 주고받기에 도전!
+    </>
+  ),
+  keys: '키보드: ← → 이동 · 스페이스 치기',
+  serveHint: (
+    <>
+      <span className="text-emerald-600">치기!</span>를 누르면 서브
+    </>
+  ),
+  playHint: (
+    <>
+      <span className="text-amber-600">노란 동그라미</span>로 가서 치기!
+    </>
+  )
+};
+
 export const BadmintonHud: React.FC<{
   ui: BUI;
   onSwing: () => void;
   onStart: () => void;
   onExit: () => void;
-}> = ({ ui, onSwing, onStart, onExit }) => {
-  const next = MILESTONES.find((m) => m > ui.rally) ?? null;
-  return (
-    <div className="absolute inset-0 z-20 pointer-events-none">
-      {/* 랠리 점수판 */}
-      <div className="absolute left-1/2 -translate-x-1/2 top-3 sm:top-4 flex items-center gap-3 bg-slate-900/85 backdrop-blur text-white rounded-full pl-4 pr-5 py-1.5 shadow-lg">
-        <ShuttleIcon className="w-6 h-6 text-amber-300" />
-        <span className="text-[11px] font-black text-amber-300 tracking-wider">랠리</span>
-        <motion.span
-          key={ui.rally}
-          initial={{ scale: 1.6, color: '#FDE68A' }}
-          animate={{ scale: 1, color: '#FFFFFF' }}
-          transition={{ type: 'spring', stiffness: 500, damping: 18 }}
-          className="text-3xl font-black tabular-nums min-w-[1.4em] text-center leading-none"
-        >
-          {ui.rally}
-        </motion.span>
-        <span className="w-px h-6 bg-white/20" />
-        <span className="leading-tight text-left">
-          <span className="block text-[10px] font-bold text-white/60">최고 기록</span>
-          <span className="block text-sm font-black tabular-nums">{ui.best}번</span>
-        </span>
-        {next && (
-          <span className="hidden sm:block leading-tight text-left">
-            <span className="block text-[10px] font-bold text-white/60">다음 목표</span>
-            <span className="block text-sm font-black tabular-nums text-emerald-300">{next}번</span>
-          </span>
-        )}
-      </div>
-
-      {/* 그만하기 */}
-      <button
-        data-hud
-        type="button"
-        onClick={onExit}
-        className="pointer-events-auto absolute right-3 top-3 sm:right-4 sm:top-4 h-11 pl-3 pr-4 rounded-full bg-white/90 backdrop-blur shadow-md text-slate-700 font-bold text-sm flex items-center gap-1.5 hover:bg-white"
-      >
-        <X className="w-4 h-4" /> 그만하기
-      </button>
-
-      {/* 가운데 알림 */}
-      <AnimatePresence>
-        {ui.toast && (
-          <motion.div
-            key={ui.toast.key}
-            initial={{ opacity: 0, scale: 0.6, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 20 }}
-            className="absolute left-1/2 -translate-x-1/2 top-[72px] sm:top-[78px] text-center whitespace-nowrap"
-          >
-            <span
-              className={`inline-block px-6 py-2.5 rounded-2xl font-black shadow-xl ${
-                ui.toast.big ? 'text-3xl sm:text-4xl bg-amber-400 text-slate-900' : 'text-xl bg-white/95 text-slate-800'
-              }`}
-            >
-              {ui.toast.text}
-            </span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* 아래 안내 */}
-      {ui.phase !== 'intro' && (
-        <div className="absolute left-1/2 -translate-x-1/2 bottom-5 px-4 py-2 rounded-full bg-white/90 backdrop-blur shadow-md text-sm font-bold text-slate-600 whitespace-nowrap">
-          {ui.phase === 'serve' ? (
-            <>
-              <span className="text-emerald-600">치기!</span>를 누르면 서브
-            </>
-          ) : ui.phase === 'dead' ? (
-            '다시 서브 준비 중…'
-          ) : (
-            <>
-              <span className="text-amber-600">노란 동그라미</span>로 가서 치기!
-            </>
-          )}
-        </div>
-      )}
-
-      {/* 치기 버튼 */}
-      {ui.phase !== 'intro' && (
-        <button
-          data-hud
-          type="button"
-          aria-label="치기"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            onSwing();
-          }}
-          className={`pointer-events-auto absolute right-4 bottom-4 sm:right-6 sm:bottom-6 w-[104px] h-[104px] sm:w-[116px] sm:h-[116px] rounded-full text-white font-black flex flex-col items-center justify-center gap-0.5 select-none touch-none active:scale-90 transition-transform ${
-            ui.ready ? 'bg-emerald-500' : 'bg-emerald-600/90'
-          }`}
-          style={{
-            boxShadow: ui.ready
-              ? '0 0 0 7px rgba(251,191,36,0.85), 0 0 34px 8px rgba(251,191,36,0.55), 0 12px 24px -6px rgba(6,95,70,0.5)'
-              : '0 0 0 4px rgba(255,255,255,0.7), 0 12px 24px -8px rgba(15,23,42,0.45)'
-          }}
-        >
-          <RacketIcon className="w-9 h-9" />
-          <span className="text-lg leading-none">{ui.ready && ui.phase === 'play' ? '지금!' : '치기!'}</span>
-        </button>
-      )}
-
-      {/* 처음 안내 */}
-      <AnimatePresence>
-        {ui.phase === 'intro' && (
-          <motion.div
-            key="intro"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="pointer-events-auto absolute inset-0 flex items-center justify-center bg-slate-900/25 p-4"
-            data-hud
-          >
-            <motion.div
-              initial={{ scale: 0.9, y: 16 }}
-              animate={{ scale: 1, y: 0 }}
-              transition={{ type: 'spring', stiffness: 380, damping: 26 }}
-              className="w-full max-w-[420px] bg-white rounded-[28px] shadow-2xl p-6 sm:p-7"
-            >
-              <div className="flex items-center gap-3">
-                <span className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-500 flex items-center justify-center">
-                  <ShuttleIcon className="w-7 h-7" />
-                </span>
-                <span>
-                  <span className="block text-[12px] font-black tracking-widest text-emerald-600">쉬는 시간 이벤트</span>
-                  <span className="block text-xl font-black text-slate-900">민호와 배드민턴 랠리</span>
-                </span>
-              </div>
-              <ul className="mt-5 space-y-3 text-[15px] font-semibold text-slate-700">
-                <li className="flex items-center gap-3">
-                  <span className="w-9 h-9 shrink-0 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center">
-                    <MoveHorizontal className="w-5 h-5" />
-                  </span>
-                  왼쪽 아래 스틱으로 좌우로 움직여요
-                </li>
-                <li className="flex items-center gap-3">
-                  <span className="w-9 h-9 shrink-0 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center">
-                    <Target className="w-5 h-5" />
-                  </span>
-                  노란 동그라미가 셔틀콕이 떨어질 곳이에요
-                </li>
-                <li className="flex items-center gap-3">
-                  <span className="w-9 h-9 shrink-0 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
-                    <RacketIcon className="w-5 h-5" />
-                  </span>
-                  가까이 오면 오른쪽 아래 [치기!]를 톡!
-                </li>
-              </ul>
-              <p className="mt-5 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800 leading-relaxed">
-                이기는 게임이 아니에요. 둘이 함께 <b>10번 → 20번 → 30번</b> 주고받기에 도전!
-              </p>
-              <button
-                type="button"
-                onClick={onStart}
-                className="mt-5 w-full h-14 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white text-lg font-black shadow-lg shadow-emerald-600/25"
-              >
-                시작!
-              </button>
-              <p className="mt-3 text-center text-xs font-semibold text-slate-400">키보드: ← → 이동 · 스페이스 치기</p>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-};
+}> = (props) => <RallyHud {...props} config={HUD} />;

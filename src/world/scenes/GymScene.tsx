@@ -3,6 +3,8 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Ball, Beacon, DioramaBase, FONT, Hoop, M, roundRectPath, SoccerBall, TrafficCone, useCanvasTexture } from '../props';
 import { drawEmblem, drawEmblemBadge } from '../schoolEmblem';
+import { TT, TT2 } from '../data';
+import { PingPongTable } from '../pingpong';
 
 /*
  * 실내 체육관 (앞쪽 벽을 걷어 낸 단면 모형)
@@ -298,30 +300,6 @@ const Mats: React.FC = () => (
   </group>
 );
 
-const PingPong: React.FC<{ x: number; z: number }> = ({ x, z }) => (
-  <group position={[x, 0, z]}>
-    <mesh material={M('#3E58C9', { roughness: 0.5 })} position={[0, 0.76, 0]} castShadow receiveShadow>
-      <boxGeometry args={[2.0, 0.06, 1.15]} />
-    </mesh>
-    <mesh material={M('#FFFFFF')} position={[0, 0.795, 0]}>
-      <boxGeometry args={[2.0, 0.01, 0.03]} />
-    </mesh>
-    <mesh material={M('#F8FAFC', { transparent: true, opacity: 0.85 })} position={[0, 0.88, 0]}>
-      <boxGeometry args={[0.03, 0.16, 1.25]} />
-    </mesh>
-    {[
-      [-0.85, -0.45],
-      [0.85, -0.45],
-      [-0.85, 0.45],
-      [0.85, 0.45]
-    ].map(([lx, lz], i) => (
-      <mesh key={i} material={M('#334155')} position={[lx, 0.37, lz]}>
-        <boxGeometry args={[0.06, 0.74, 0.06]} />
-      </mesh>
-    ))}
-  </group>
-);
-
 const BallCart: React.FC = () => (
   <group position={[12.5, 0, 7.5]}>
     {[
@@ -479,8 +457,9 @@ export const GymScene: React.FC<{
       {!final && <StageSign onClick={onSign} />}
       <Hoop x={-12.4} z={1.6} rotY={Math.PI / 2} portable pole="#2C5BD0" />
       <Hoop x={12.4} z={1.6} rotY={-Math.PI / 2} portable pole="#2C5BD0" />
-      <PingPong x={7} z={4.2} />
-      <PingPong x={10.6} z={4.2} />
+      {/* 탁구대 두 대: 앞쪽 탁구대에서 유찬이와 탁구 한 판(쉬는 시간 이벤트) */}
+      <PingPongTable x={TT.x} z={TT.z} />
+      <PingPongTable x={TT2.x} z={TT2.z} />
       <BallCart />
       {cones.map((c, i) => (
         <TrafficCone key={i} x={c.x} z={c.z} color={c.c} />
